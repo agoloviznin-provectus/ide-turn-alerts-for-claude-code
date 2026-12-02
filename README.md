@@ -18,7 +18,7 @@ Status: **0.2.0, beta.**
 
 ## Planned
 
-- **Windows:** banners and a click that opens the session.
+- **Windows:** banners and a click that opens the session. Plan: [docs/windows-spec.md](docs/windows-spec.md).
 - **Other editors or environments:** on request. Please open an issue with the editor, its version and your OS.
 - **Progress and ETA for long tasks:** later, as part of this plugin.
 

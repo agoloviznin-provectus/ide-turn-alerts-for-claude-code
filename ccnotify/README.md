@@ -16,7 +16,7 @@ In Claude Code, run `/turn-alerts:setup`. It checks the Mac, runs `ccnotify/buil
 ccnotify/build.sh --install
 ```
 
-It needs `swiftc` (Xcode Command Line Tools: `xcode-select --install`). The script builds `CCNotify.app`, signs it ad hoc for this Mac only, and copies it to `~/Applications/CCNotify.app`, where the hook looks for it. The built app is not kept in git.
+It needs `swiftc` (Xcode Command Line Tools: `xcode-select --install`). The script builds `CCNotify.app` in a temporary folder, signs it ad hoc for this Mac only, copies it to `~/Applications/CCNotify.app`, where the hook looks for it, and removes the temporary folder. macOS then knows one copy of the app, and Notification settings show one "Claude Code Notify" entry.
 
 If a post returns exit 2, allow "Claude Code Notify" in **System Settings › Notifications**. Set its style to **Alerts** if the banner should stay on screen until you act.
 
@@ -33,4 +33,5 @@ If a post returns exit 2, allow "Claude Code Notify" in **System Settings › No
 ## Limits
 
 - A rebuilt app with a new bundle id is a new app for macOS: allow it again in **System Settings › Notifications**.
+- Two "Claude Code Notify" entries in Notification settings come from an older build with another bundle id (for example from the long-task-progress plugin). Allow the one that is off; the other one stays until macOS forgets the deleted app.
 - Bundle id `com.provectus.turn-alerts.ccnotify`; macOS 14 or newer.

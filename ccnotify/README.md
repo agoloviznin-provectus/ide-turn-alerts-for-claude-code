@@ -1,6 +1,6 @@
 # CCNotify
 
-A small native macOS app (about 100 lines of Swift, no window) that posts the turn-alerts banners under its own name, "Claude Code Notify". It is optional: without it, the hook uses `terminal-notifier` if installed, then `osascript`.
+A small native macOS app (about 100 lines of Swift, no window) that posts the ide-turn-alerts banners under its own name, "Claude Code Notify". It is optional: without it, the hook uses `terminal-notifier` if installed, then `osascript`.
 
 What it adds:
 
@@ -10,7 +10,7 @@ What it adds:
 
 ## Build and install
 
-In Claude Code, run `/turn-alerts:setup`. It checks the Mac, runs `ccnotify/build.sh --install` and posts a test banner. By hand:
+In Claude Code, run `/ide-turn-alerts:setup`. It checks the Mac, runs `ccnotify/build.sh --install` and posts a test banner. By hand:
 
 ```bash
 ccnotify/build.sh --install
@@ -34,4 +34,4 @@ If a post returns exit 2, allow "Claude Code Notify" in **System Settings › No
 
 - A rebuilt app with a new bundle id is a new app for macOS: allow it again in **System Settings › Notifications**.
 - Two "Claude Code Notify" entries in Notification settings come from an older build with another bundle id (for example from the long-task-progress plugin). Allow the one that is off; the other one stays until macOS forgets the deleted app.
-- Bundle id `com.provectus.turn-alerts.ccnotify`; macOS 14 or newer.
+- Bundle id `com.provectus.turn-alerts.ccnotify` (the plugin's old name; kept so that macOS keeps the notification permission); macOS 14 or newer.

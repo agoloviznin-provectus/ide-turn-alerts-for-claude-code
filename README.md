@@ -1,6 +1,6 @@
-# turn-alerts
+# ide-turn-alerts for Claude Code
 
-A Claude Code plugin that shows a macOS banner when Claude finishes a long turn or needs your answer. A click on the banner opens the session that sent it.
+Formerly `turn-alerts`. A Claude Code plugin that shows a macOS banner when Claude finishes a long turn or needs your answer. A click on the banner opens the session that sent it.
 
 It is for the Claude Code extension panel in VS Code, Cursor (now Grok Build) and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
@@ -38,19 +38,19 @@ Status: **0.2.0, beta.**
 1. Install the plugin in Claude Code:
 
    ```text
-   /plugin marketplace add agoloviznin-provectus/turn-alerts
-   /plugin install turn-alerts@turn-alerts
+   /plugin marketplace add agoloviznin-provectus/ide-turn-alerts-for-claude-code
+   /plugin install ide-turn-alerts@ide-turn-alerts
    ```
 
 2. Run the setup command in Claude Code:
 
    ```text
-   /turn-alerts:setup
+   /ide-turn-alerts:setup
    ```
 
    It checks macOS and the Command Line Tools, builds the small banner app CCNotify ("Claude Code Notify") into `~/Applications`, and posts a test banner. It prints `READY` or `NOT READY` with the next step.
 
-3. If setup says notifications are not allowed: in **System Settings › Notifications** (setup opens it), find **Claude Code Notify**, turn on **Allow notifications**, then run `/turn-alerts:setup` again.
+3. If setup says notifications are not allowed: in **System Settings › Notifications** (setup opens it), find **Claude Code Notify**, turn on **Allow notifications**, then run `/ide-turn-alerts:setup` again.
 
 4. Reload the editor window (Command Palette → **Developer: Reload Window**) or start a new Claude session.
 
@@ -64,29 +64,29 @@ Send Claude a task that takes more than 30 s, then switch to another app at once
 
 The banner shows the project folder and the first line of Claude's reply or question. Anyone who sees your screen sees it, also in a screen share. On client work:
 
-- set `TURN_ALERTS_BODY=off` (below): the banner shows only `Claude finished (2m)` and the folder name;
+- set `IDE_TURN_ALERTS_BODY=off` (below): the banner shows only `Claude finished (2m)` and the folder name;
 - in **System Settings › Notifications › Show previews**, choose **When Unlocked**.
 
 ## Turn it off or tune it
 
-- Turn the plugin off: `/plugin` → `turn-alerts` → **Disable**.
+- Turn the plugin off: `/plugin` → `ide-turn-alerts` → **Disable**.
 - Settings are environment variables. Put them in the `env` block of `~/.claude/settings.json`:
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `TURN_ALERTS` | on | `off` turns the hook off |
-| `TURN_ALERTS_BODY` | on | `off` leaves the reply text and the question out of the banner |
-| `TURN_ALERTS_MIN_S` | `30` | Shortest turn, in seconds, that gives a "Claude finished" banner |
-| `TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
-| `TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
-| `TURN_ALERTS_NOTIFY_CMD` | none | A command to run on every alert, for example a phone push through ntfy. It gets the short text (`Claude finished (2m): my-project`) as its last argument, never the reply text |
-| `TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
+| `IDE_TURN_ALERTS` | on | `off` turns the hook off |
+| `IDE_TURN_ALERTS_BODY` | on | `off` leaves the reply text and the question out of the banner |
+| `IDE_TURN_ALERTS_MIN_S` | `30` | Shortest turn, in seconds, that gives a "Claude finished" banner |
+| `IDE_TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
+| `IDE_TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
+| `IDE_TURN_ALERTS_NOTIFY_CMD` | none | A command to run on every alert, for example a phone push through ntfy. It gets the short text (`Claude finished (2m): my-project`) as its last argument, never the reply text |
+| `IDE_TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
 
 Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it.
 
 ## Troubleshooting
 
-- **No banner at all.** Run `/turn-alerts:setup`. Check that the turn took 30 s or more, that the editor was not in front 3 s after it ended, and that Focus or Do Not Disturb is off.
+- **No banner at all.** Run `/ide-turn-alerts:setup`. Check that the turn took 30 s or more, that the editor was not in front 3 s after it ended, and that Focus or Do Not Disturb is off.
 - **The click opens a new empty chat or the wrong editor.** The hook could not find which editor or window holds the session. Please report it with the editor name and version.
 - **Two banners for one turn.** Another plugin or hook in your settings also posts a banner on `Stop`. Turn one of them off.
 

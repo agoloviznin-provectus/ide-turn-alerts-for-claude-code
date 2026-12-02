@@ -6,26 +6,26 @@ Runs as a plugin hook: python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/turn_alert.py" <E
 Events:
   UserPromptSubmit  records when the turn started and removes this session's last banner.
   Stop              removes this session's last banner, then "Claude finished (<duration>)" after a turn of
-                    at least TURN_ALERTS_MIN_S seconds (30).
+                    at least IDE_TURN_ALERTS_MIN_S seconds (30).
   Notification      "Claude needs you" at once, for a permission prompt or a question.
 Reads the hook JSON on stdin, prints nothing, always exits 0.
 
 Policy:
 - No alert where the host notifies on its own (iTerm2, Ghostty, Kitty, the desktop app),
-  unless TURN_ALERTS_FORCE=1. Headless and SSH runs get only TURN_ALERTS_NOTIFY_CMD.
-- A detached child posts the alert TURN_ALERTS_DELAY_S seconds later (3) and skips it when the user is
+  unless IDE_TURN_ALERTS_FORCE=1. Headless and SSH runs get only IDE_TURN_ALERTS_NOTIFY_CMD.
+- A detached child posts the alert IDE_TURN_ALERTS_DELAY_S seconds later (3) and skips it when the user is
   looking at the surface by then (macOS: the front app; Linux X11: the active window title).
 - One notification per session, replaced not stacked (id turn-<session>).
 - A click opens that session in the editor that runs it (VS Code, Cursor, Antigravity; found by the
   macOS bundle id the editor passes to its child processes): a deep link with the windowId of the
   editor window that holds it (the editor otherwise sends the link to its last active window).
   Elsewhere: the folder.
-- TURN_ALERTS=off turns the hook off. TURN_ALERTS_BODY=off leaves the reply text out of the banner.
+- IDE_TURN_ALERTS=off turns the hook off. IDE_TURN_ALERTS_BODY=off leaves the reply text out of the banner.
   Nothing is read from the transcript.
 
 Channels on macOS: the CCNotify app (see ccnotify/), then terminal-notifier, then osascript
-(osascript cannot open the session on click). Linux: notify-send. TURN_ALERTS_NOTIFY_CMD gets the short
-head as its last argument and TURN_ALERTS_MESSAGE, TURN_ALERTS_KIND, TURN_ALERTS_SURFACE in its environment; it never
+(osascript cannot open the session on click). Linux: notify-send. IDE_TURN_ALERTS_NOTIFY_CMD gets the short
+head as its last argument and IDE_TURN_ALERTS_MESSAGE, IDE_TURN_ALERTS_KIND, IDE_TURN_ALERTS_SURFACE in its environment; it never
 gets the reply text.
 
 Python 3.9+ standard library only.
@@ -40,12 +40,12 @@ import sys
 import tempfile
 import time
 
-APP = "turn-alerts"
+APP = "ide-turn-alerts"
 NEEDS_YOU = frozenset(("permission_prompt", "agent_needs_input", "elicitation_dialog", "elicitation_url_dialog"))
 SID_RE = re.compile(r"[^A-Za-z0-9_-]")
 KEEP_S = 7 * 86400          # turn records older than this are pruned
 DEDUPE_S = 5.0              # the same kind of alert for one session within this window posts once
-MIN_S, DELAY_S = 30.0, 3.0  # defaults for TURN_ALERTS_MIN_S and TURN_ALERTS_DELAY_S
+MIN_S, DELAY_S = 30.0, 3.0  # defaults for IDE_TURN_ALERTS_MIN_S and IDE_TURN_ALERTS_DELAY_S
 BODY_MAX = 120
 CMD_TIMEOUT_S = 3
 NOTIFY_TIMEOUT_S = 10
@@ -94,7 +94,7 @@ def tool(name, env):
 # ---------------------------------------------------------------- state
 
 def state_root(env):
-    root = env.get("TURN_ALERTS_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".cache", APP)
+    root = env.get("IDE_TURN_ALERTS_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".cache", APP)
     root = os.path.abspath(os.path.expanduser(root))
     try:
         os.makedirs(os.path.join(root, "turns"), mode=0o700, exist_ok=True)
@@ -240,9 +240,9 @@ def vscode_window_id(pid, env, levels=4):
 # ---------------------------------------------------------------- channels
 
 def find_ccnotify(env):
-    """The CCNotify executable: $TURN_ALERTS_CCNOTIFY (the app or the binary), else ~/Applications."""
+    """The CCNotify executable: $IDE_TURN_ALERTS_CCNOTIFY (the app or the binary), else ~/Applications."""
     inner = os.path.join("Contents", "MacOS", "ccnotify")
-    custom = (env.get("TURN_ALERTS_CCNOTIFY") or "").strip()
+    custom = (env.get("IDE_TURN_ALERTS_CCNOTIFY") or "").strip()
     home = env.get("HOME") or os.path.expanduser("~")
     candidates = [os.path.join(custom, inner) if custom.endswith(".app") else custom] if custom else []
     candidates.append(os.path.join(home, "Applications", "CCNotify.app", inner))
@@ -317,16 +317,16 @@ def post(alert, env, platform):
             if run_job(name, argv, extra, env):
                 done.append(name)
                 break
-    cmd = (env.get("TURN_ALERTS_NOTIFY_CMD") or "").strip()
+    cmd = (env.get("IDE_TURN_ALERTS_NOTIFY_CMD") or "").strip()
     if cmd:
         try:
             argv = shlex.split(cmd) + [alert["head"]]
         except ValueError as e:
-            warn("TURN_ALERTS_NOTIFY_CMD cannot be parsed (%s)" % e)
+            warn("IDE_TURN_ALERTS_NOTIFY_CMD cannot be parsed (%s)" % e)
         else:
-            extra = {"TURN_ALERTS_MESSAGE": alert["head"], "TURN_ALERTS_KIND": alert["kind"], "TURN_ALERTS_SURFACE": alert["surface"]}
-            if run_job("TURN_ALERTS_NOTIFY_CMD", argv, extra, env):
-                done.append("TURN_ALERTS_NOTIFY_CMD")
+            extra = {"IDE_TURN_ALERTS_MESSAGE": alert["head"], "IDE_TURN_ALERTS_KIND": alert["kind"], "IDE_TURN_ALERTS_SURFACE": alert["surface"]}
+            if run_job("IDE_TURN_ALERTS_NOTIFY_CMD", argv, extra, env):
+                done.append("IDE_TURN_ALERTS_NOTIFY_CMD")
     return done
 
 
@@ -335,7 +335,7 @@ def post(alert, env, platform):
 def decide(event, data, env, now=None):
     """The alert to post for this hook event, or None. Writes the turn record as a side effect."""
     now = time.time() if now is None else now
-    if (env.get("TURN_ALERTS") or "").lower() == "off" or data.get("agent_id"):
+    if (env.get("IDE_TURN_ALERTS") or "").lower() == "off" or data.get("agent_id"):
         return None
     sid = safe_id(data.get("session_id"))
     if not sid:
@@ -367,7 +367,7 @@ def decide(event, data, env, now=None):
         if not isinstance(prompt_at, (int, float)):
             return None
         dur = now - float(prompt_at)
-        if dur < env_float(env, "TURN_ALERTS_MIN_S", MIN_S):
+        if dur < env_float(env, "IDE_TURN_ALERTS_MIN_S", MIN_S):
             return None
         kind, title = "turn", "Claude finished (%s)" % fmt_dur(dur)
         body = first_line(data.get("last_assistant_message")) or "turn over"
@@ -376,10 +376,10 @@ def decide(event, data, env, now=None):
         return None
 
     sf = surface(env)
-    force = (env.get("TURN_ALERTS_FORCE") or "") not in ("", "0", "off")
+    force = (env.get("IDE_TURN_ALERTS_FORCE") or "") not in ("", "0", "off")
     if sf in NATIVE_ALERT and not force:
         return None                             # the host alerts on its own
-    if sf in ("headless", "ssh") and not (env.get("TURN_ALERTS_NOTIFY_CMD") or "").strip() and not force:
+    if sf in ("headless", "ssh") and not (env.get("IDE_TURN_ALERTS_NOTIFY_CMD") or "").strip() and not force:
         return None
     if rec.get("last_kind") == kind and now - float(rec.get("last_at") or 0) < DEDUPE_S:
         return None
@@ -388,7 +388,7 @@ def decide(event, data, env, now=None):
     ed = editor(env) if sf in VSCODE_SURFACES else None
     scheme = EDITORS.get(ed or "", "vscode")
     url = scheme + "://anthropic.claude-code/open?session=" + sid if sf == "vscode-panel" else None
-    text = folder if (env.get("TURN_ALERTS_BODY") or "").lower() == "off" else folder + ": " + body
+    text = folder if (env.get("IDE_TURN_ALERTS_BODY") or "").lower() == "off" else folder + ": " + body
     return {"kind": kind, "title": title, "body": text, "head": head, "sid": sid,
             "group": "turn-" + sid, "folder": cwd, "url": url, "surface": sf, "force": force,
             "editor": ed, "ppid": os.getppid() if url else None}
@@ -415,10 +415,10 @@ def clear(turns, sid, env):
 
 def deliver(alert, env, delay=None):
     """Wait, then post unless the user is looking at the surface by now."""
-    delay = env_float(env, "TURN_ALERTS_DELAY_S", DELAY_S) if delay is None else delay
+    delay = env_float(env, "IDE_TURN_ALERTS_DELAY_S", DELAY_S) if delay is None else delay
     if delay > 0:
         time.sleep(delay)
-    platform = env.get("TURN_ALERTS_PLATFORM") or sys.platform     # TURN_ALERTS_PLATFORM: test seam
+    platform = env.get("IDE_TURN_ALERTS_PLATFORM") or sys.platform     # IDE_TURN_ALERTS_PLATFORM: test seam
     apps = (alert["editor"],) if alert.get("editor") else None
     if not alert.get("force") and present(env, alert["surface"], platform, apps) is True:
         return []

@@ -23,7 +23,7 @@ FAKE = """#!{exe}
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({{"name": os.path.basename(sys.argv[0]), "argv": sys.argv[1:],
-                        "msg": os.environ.get("TURN_ALERTS_MESSAGE"), "kind": os.environ.get("TURN_ALERTS_KIND")}}) + "\\n")
+                        "msg": os.environ.get("IDE_TURN_ALERTS_MESSAGE"), "kind": os.environ.get("IDE_TURN_ALERTS_KIND")}}) + "\\n")
 sys.exit(int(os.environ.get("FAKE_EXIT_" + os.path.basename(sys.argv[0]).replace("-", "_"), "0")))
 """
 LSAPPINFO = """#!{exe}
@@ -47,7 +47,7 @@ print("    1")
 
 class TestTurnAlert(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="turn-alerts-")
+        self.tmp = tempfile.mkdtemp(prefix="ide-turn-alerts-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = os.path.join(self.tmp, "home")
         self.state = os.path.join(self.tmp, "state")
@@ -65,11 +65,11 @@ class TestTurnAlert(unittest.TestCase):
         os.makedirs(cc)
         self.fake(os.path.join(cc, "ccnotify"), FAKE)
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith(("SSH_", "CLAUDE_", "TURN_ALERTS", "FAKE_"))
+                    if not k.startswith(("SSH_", "CLAUDE_", "IDE_TURN_ALERTS", "FAKE_"))
                     and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY", "__CFBundleIdentifier")}
-        self.env.update({"HOME": self.home, "TURN_ALERTS_HOME": self.state, "FAKE_LOG": self.fakelog, "PATH": self.fakebin,
-                         "CLAUDE_CODE_ENTRYPOINT": "claude-vscode", "TURN_ALERTS_DELAY_S": "0",
-                         "TURN_ALERTS_PLATFORM": "darwin", "FRONT_BUNDLE": "com.google.Chrome"})
+        self.env.update({"HOME": self.home, "IDE_TURN_ALERTS_HOME": self.state, "FAKE_LOG": self.fakelog, "PATH": self.fakebin,
+                         "CLAUDE_CODE_ENTRYPOINT": "claude-vscode", "IDE_TURN_ALERTS_DELAY_S": "0",
+                         "IDE_TURN_ALERTS_PLATFORM": "darwin", "FRONT_BUNDLE": "com.google.Chrome"})
 
     def fake(self, path, text):
         with open(path, "w") as f:
@@ -167,7 +167,7 @@ class TestTurnAlert(unittest.TestCase):
         self.run_hook(self.stop(), env={"FRONT_BUNDLE": "com.microsoft.VSCode"})
         self.assertEqual(self.notified(), [])
         self.record(sid="sess-2", age=90)
-        self.run_hook(self.stop(sid="sess-2"), env={"FRONT_BUNDLE": "com.microsoft.VSCode", "TURN_ALERTS_FORCE": "1"})
+        self.run_hook(self.stop(sid="sess-2"), env={"FRONT_BUNDLE": "com.microsoft.VSCode", "IDE_TURN_ALERTS_FORCE": "1"})
         self.assertEqual(len(self.notified()), 1)      # force skips the presence check
 
     def test_stop_hook_active_is_silent(self):
@@ -177,9 +177,9 @@ class TestTurnAlert(unittest.TestCase):
 
     def test_min_turn_is_configurable(self):
         self.record(age=40)
-        self.run_hook(self.stop(), env={"TURN_ALERTS_MIN_S": "60"})
+        self.run_hook(self.stop(), env={"IDE_TURN_ALERTS_MIN_S": "60"})
         self.assertEqual(self.notified(), [])
-        self.run_hook(self.stop(), env={"TURN_ALERTS_MIN_S": "0"})
+        self.run_hook(self.stop(), env={"IDE_TURN_ALERTS_MIN_S": "0"})
         self.assertEqual(len(self.notified()), 1)
 
     def test_long_message_is_cut_at_a_word_with_an_ellipsis(self):
@@ -226,7 +226,7 @@ class TestTurnAlert(unittest.TestCase):
     # --- reply text and removing old banners
     def test_body_off_leaves_the_reply_text_out(self):
         self.record(age=90)
-        self.run_hook(self.stop(), env={"TURN_ALERTS_BODY": "off"})
+        self.run_hook(self.stop(), env={"IDE_TURN_ALERTS_BODY": "off"})
         argv = self.notified()[0]["argv"]
         self.assertEqual(argv[argv.index("--body") + 1], "my-project")
         self.assertNotIn("tests pass", json.dumps(self.notified()))
@@ -296,7 +296,7 @@ class TestTurnAlert(unittest.TestCase):
 
     def test_linux_uses_notify_send(self):
         self.record(age=90)
-        self.run_hook(self.stop(), env={"TURN_ALERTS_PLATFORM": "linux", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/x"})
+        self.run_hook(self.stop(), env={"IDE_TURN_ALERTS_PLATFORM": "linux", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/x"})
         calls = self.notified()
         self.assertEqual([c["name"] for c in calls], ["notify-send"])
         self.assertEqual(calls[0]["argv"][-2:], ["Claude finished (2m)", "my-project: All tests pass."])
@@ -309,7 +309,7 @@ class TestTurnAlert(unittest.TestCase):
             with self.subTest(env=env):
                 self.run_hook(self.stop(), env=env)
         self.assertEqual(self.notified(), [])
-        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "TURN_ALERTS_FORCE": "1"})
+        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "IDE_TURN_ALERTS_FORCE": "1"})
         self.assertEqual(len(self.notified()), 1)
 
     def test_headless_gets_only_the_notify_cmd_without_message_text(self):
@@ -317,7 +317,7 @@ class TestTurnAlert(unittest.TestCase):
         self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})
         self.assertEqual(self.notified(), [])
         rec = os.path.join(self.fakebin, "recorder")
-        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "TURN_ALERTS_NOTIFY_CMD": rec})
+        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "IDE_TURN_ALERTS_NOTIFY_CMD": rec})
         calls = self.notified()
         self.assertEqual([c["name"] for c in calls], ["recorder"])
         self.assertEqual(calls[0]["argv"], ["Claude finished (2m): my-project"])
@@ -334,7 +334,7 @@ class TestTurnAlert(unittest.TestCase):
     # --- switches and robustness
     def test_off_switch_and_subagents_are_silent(self):
         self.record(age=90)
-        self.run_hook(self.stop(), env={"TURN_ALERTS": "off"})
+        self.run_hook(self.stop(), env={"IDE_TURN_ALERTS": "off"})
         self.run_hook(self.stop(agent_id="a1", agent_type="Explore"))
         self.assertEqual(self.notified(), [])
 

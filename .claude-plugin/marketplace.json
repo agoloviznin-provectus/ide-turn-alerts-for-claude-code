@@ -1,10 +1,10 @@
 {
-  "name": "turn-alerts",
-  "description": "Marketplace for the turn-alerts plugin (this repository is the plugin).",
+  "name": "ide-turn-alerts",
+  "description": "Marketplace for the ide-turn-alerts plugin (this repository is the plugin).",
   "owner": { "name": "Alexey Goloviznin" },
   "plugins": [
     {
-      "name": "turn-alerts",
+      "name": "ide-turn-alerts",
       "source": "./",
       "description": "A macOS banner when Claude finishes a long turn or needs your answer; a click opens the right session."
     }

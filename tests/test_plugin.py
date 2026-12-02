@@ -28,11 +28,11 @@ def load(path):
 class TestManifests(unittest.TestCase):
     def test_plugin_and_marketplace(self):
         m = load(PLUGIN_JSON)
-        self.assertEqual(m["name"], "turn-alerts")
+        self.assertEqual(m["name"], "ide-turn-alerts")
         self.assertRegex(m["version"], r"^\d+\.\d+\.\d+$")
         mk = load(MARKET_JSON)
-        self.assertEqual(mk["name"], "turn-alerts")
-        self.assertEqual([(p["name"], p["source"]) for p in mk["plugins"]], [("turn-alerts", "./")])
+        self.assertEqual(mk["name"], "ide-turn-alerts")
+        self.assertEqual([(p["name"], p["source"]) for p in mk["plugins"]], [("ide-turn-alerts", "./")])
 
     def test_no_skills_or_agents_and_one_setup_command(self):
         for folder in ("skills", "agents"):
@@ -59,7 +59,7 @@ class TestSetupScript(unittest.TestCase):
     The tools are fakes on PATH; the build and the test banner are never reached."""
 
     def run_setup(self, **env):
-        tmp = tempfile.mkdtemp(prefix="turn-alerts-setup-")
+        tmp = tempfile.mkdtemp(prefix="ide-turn-alerts-setup-")
         self.addCleanup(shutil.rmtree, tmp, True)
         for name in ("uname", "sw_vers", "xcode-select", "xcrun"):
             path = os.path.join(tmp, name)
@@ -75,7 +75,7 @@ class TestSetupScript(unittest.TestCase):
     def test_not_macos(self):
         code, last = self.run_setup(FAKE_UNAME="Linux")
         self.assertEqual(code, 1)
-        self.assertTrue(last.startswith("NOT READY: turn-alerts banners need macOS"), last)
+        self.assertTrue(last.startswith("NOT READY: ide-turn-alerts banners need macOS"), last)
 
     def test_old_macos(self):
         code, last = self.run_setup(FAKE_MACOS="13.6")
@@ -119,10 +119,10 @@ class TestHooksJson(unittest.TestCase):
         self.assertLessEqual(names, STDLIB, names)
 
     def test_every_hook_command_runs_with_empty_input(self):
-        tmp = tempfile.mkdtemp(prefix="turn-alerts-plugin-")
+        tmp = tempfile.mkdtemp(prefix="ide-turn-alerts-plugin-")
         self.addCleanup(shutil.rmtree, tmp, True)
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("TURN_ALERTS", "CLAUDE_"))}
-        env.update({"HOME": tmp, "TURN_ALERTS_HOME": os.path.join(tmp, "state")})
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("IDE_TURN_ALERTS", "CLAUDE_"))}
+        env.update({"HOME": tmp, "IDE_TURN_ALERTS_HOME": os.path.join(tmp, "state")})
         for event, h in self.commands():
             cmd = h["command"].replace("${CLAUDE_PLUGIN_ROOT}", REPO).replace("python3 ", sys.executable + " ", 1)
             with self.subTest(event=event):
@@ -141,7 +141,7 @@ class TestHooksJson(unittest.TestCase):
 class TestNoPrivateData(unittest.TestCase):
     """The repo is shared with a team: no home paths, personal ids or client names in any file."""
     PATTERN = re.compile(r"/Users/[a-z]|agoloviznin", re.I)
-    REPO_ADDRESS = "agoloviznin-provectus/turn-alerts"     # the install address is allowed, nothing else
+    REPO_ADDRESS = "agoloviznin-provectus/ide-turn-alerts-for-claude-code"     # the install address is allowed, nothing else
 
     def test_files_are_clean(self):
         hits = []

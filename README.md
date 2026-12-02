@@ -8,8 +8,8 @@ Status: **0.2.0, beta.**
 
 | Where | State |
 | --- | --- |
-| VS Code, Claude Code extension panel, macOS 27 | Tested live |
-| Antigravity, Claude Code extension panel | Unit tests; live check pending |
+| VS Code, Claude Code extension panel, macOS 27 | Tested live (banner, click, replace, removal) |
+| Antigravity, Claude Code extension panel | Tested live (banner, click opens the session in Antigravity) |
 | Cursor, Claude Code extension panel | Unit tests only (Cursor bundle id `com.todesktop.230313mzl4w4u92`, scheme `cursor`) |
 | Claude Code in the editor's terminal or in Terminal.app | Banner; a click opens the project folder, not the session |
 | iTerm2, Ghostty, Kitty, the Claude desktop app | No banner: they alert on their own |

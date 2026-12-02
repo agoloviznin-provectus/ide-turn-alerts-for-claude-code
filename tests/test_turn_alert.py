@@ -66,7 +66,7 @@ class TestTurnAlert(unittest.TestCase):
         self.fake(os.path.join(cc, "ccnotify"), FAKE)
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("SSH_", "CLAUDE_", "TURN_ALERTS", "FAKE_"))
-                    and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY")}
+                    and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY", "__CFBundleIdentifier")}
         self.env.update({"HOME": self.home, "TURN_ALERTS_HOME": self.state, "FAKE_LOG": self.fakelog, "PATH": self.fakebin,
                          "CLAUDE_CODE_ENTRYPOINT": "claude-vscode", "TURN_ALERTS_DELAY_S": "0",
                          "TURN_ALERTS_PLATFORM": "darwin", "FRONT_BUNDLE": "com.google.Chrome"})
@@ -194,6 +194,68 @@ class TestTurnAlert(unittest.TestCase):
         text = argv[argv.index("--body") + 1].split(": ", 1)[1]
         self.assertLessEqual(len(text), 120)
         self.assertRegex(text, r"word\d+…$")                       # cut after a whole word
+
+    # --- editors built on VS Code
+    def test_antigravity_gets_its_own_link_folder_app_and_presence_check(self):
+        ag = {"__CFBundleIdentifier": "com.google.antigravity-ide"}
+        self.record(age=90)
+        self.run_hook(self.stop(), env=dict(ag, FAKE_WINDOW="3"))
+        argv = self.notified()[0]["argv"]
+        self.assertEqual(argv[argv.index("--url") + 1],
+                         "antigravity-ide://anthropic.claude-code/open?session=sess-1&windowId=3")
+        self.assertEqual(argv[argv.index("--app") + 1], "com.google.antigravity-ide")
+        # Antigravity in front: silent; VS Code in front while the session runs in Antigravity: posts
+        self.record(sid="s2", age=90)
+        self.run_hook(self.stop(sid="s2"), env=dict(ag, FRONT_BUNDLE="com.google.antigravity-ide"))
+        self.assertEqual(len(self.notified()), 1)
+        self.record(sid="s3", age=90)
+        self.run_hook(self.stop(sid="s3"), env=dict(ag, FRONT_BUNDLE="com.microsoft.VSCode"))
+        self.assertEqual(len(self.notified()), 2)
+
+    def test_cursor_link_and_unknown_editor_falls_back_to_vscode(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"__CFBundleIdentifier": "com.todesktop.230313mzl4w4u92"})
+        argv = self.notified()[0]["argv"]
+        self.assertTrue(argv[argv.index("--url") + 1].startswith("cursor://anthropic.claude-code/open?session=sess-1"))
+        self.record(sid="s2", age=90)
+        self.run_hook(self.stop(sid="s2"), env={"__CFBundleIdentifier": "com.example.unknown"})
+        argv = self.notified()[1]["argv"]
+        self.assertTrue(argv[argv.index("--url") + 1].startswith("vscode://"))
+        self.assertNotIn("--app", argv)
+
+    # --- reply text and removing old banners
+    def test_body_off_leaves_the_reply_text_out(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"TURN_ALERTS_BODY": "off"})
+        argv = self.notified()[0]["argv"]
+        self.assertEqual(argv[argv.index("--body") + 1], "my-project")
+        self.assertNotIn("tests pass", json.dumps(self.notified()))
+
+    def wait_for(self, count):
+        deadline = time.monotonic() + 10
+        while len(self.notified()) < count and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return self.notified()
+
+    def test_next_prompt_removes_the_last_banner_once(self):
+        self.record(age=90)
+        self.run_hook(self.stop())                                   # CCNotify posts
+        self.run_hook(self.data("UserPromptSubmit", prompt="next"))
+        calls = self.wait_for(2)
+        self.assertEqual(calls[1]["argv"], ["remove", "--id", "turn-sess-1"])
+        self.run_hook(self.data("UserPromptSubmit", prompt="again"))  # nothing left to remove
+        time.sleep(0.5)
+        self.assertEqual(len(self.notified()), 2)
+
+    def test_turn_end_removes_a_stale_banner_and_terminal_notifier_too(self):
+        self.fake(os.path.join(self.fakebin, "terminal-notifier"), FAKE)
+        shutil.rmtree(os.path.join(self.home, "Applications"))      # no CCNotify
+        self.run_hook(self.data("Notification", message="Allow Bash?", notification_type="permission_prompt"))
+        self.record(age=5)                                           # short turn: no new banner
+        self.run_hook(self.stop())
+        calls = self.wait_for(2)
+        self.assertEqual([c["name"] for c in calls], ["terminal-notifier", "terminal-notifier"])
+        self.assertEqual(calls[1]["argv"], ["-remove", "turn-sess-1"])
 
     # --- Notification
     def test_permission_prompt_posts_at_once(self):

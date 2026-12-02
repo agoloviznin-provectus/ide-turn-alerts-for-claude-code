@@ -1,13 +1,15 @@
 // CCNotify: posts one macOS notification per Claude chat or job (same id replaces the last one).
-// A click on the notification, or its "Open" button, opens --url (for example the VS Code
-// session deep link vscode://anthropic.claude-code/open?session=<id>) or, without --url, the
-// --folder in VS Code.
-//   ccnotify post --id <id> [--title <text>] [--body <text>] [--folder <path>] [--url <url>] [--sound off]
-// Exit codes: 0 posted, 2 notifications not allowed, 3 post failed, 64 bad arguments.
+// A click on the notification, or its "Open" button, opens --url (for example the session deep link
+// vscode://anthropic.claude-code/open?session=<id>) or, without --url, the --folder in the editor
+// with bundle id --app (default: VS Code).
+//   ccnotify post --id <id> [--title <text>] [--body <text>] [--folder <path>] [--url <url>]
+//                 [--app <bundle id>] [--sound off]
+//   ccnotify remove --id <id>      removes the notification with that id from Notification Center
+// Exit codes: 0 done, 2 notifications not allowed, 3 post failed, 64 bad arguments.
 import AppKit
 import UserNotifications
 
-let codeCLI = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
+let defaultEditor = "com.microsoft.VSCode"
 let openCategory = "open-target"
 
 func fail(_ message: String, _ code: Int32) -> Never {
@@ -35,13 +37,16 @@ func openTarget(_ info: [AnyHashable: Any]) {
         return
     }
     guard let folder = info["folder"] as? String else { return }
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: codeCLI)
-    process.arguments = [folder]
-    do {
-        try process.run()
-    } catch {
-        FileHandle.standardError.write(Data("ccnotify: could not start VS Code: \(error)\n".utf8))
+    let bundleID = info["app"] as? String ?? defaultEditor
+    guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+        FileHandle.standardError.write(Data("ccnotify: no app with bundle id \(bundleID)\n".utf8))
+        return
+    }
+    NSWorkspace.shared.open([URL(fileURLWithPath: folder)], withApplicationAt: appURL,
+                            configuration: NSWorkspace.OpenConfiguration()) { _, error in
+        if let error = error {
+            FileHandle.standardError.write(Data("ccnotify: could not open the folder: \(error)\n".utf8))
+        }
     }
 }
 
@@ -56,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let args = CommandLine.arguments
         if args.count > 1 && args[1] == "post" {
             post(parseOptions(Array(args.dropFirst(2))))
+        } else if args.count > 1 && args[1] == "remove" {
+            guard let id = parseOptions(Array(args.dropFirst(2)))["id"] else { fail("missing --id", 64) }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["claude-\(id)"])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { exit(0) }
         } else {
             // Launched by macOS for a click: wait for didReceive, then quit anyway.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { NSApp.terminate(nil) }
@@ -83,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             var info = [String: String]()
             if let folder = folder { info["folder"] = folder }
             if let url = url { info["url"] = url }
+            if let app = options["app"] { info["app"] = app }
             content.userInfo = info
 
             let request = UNNotificationRequest(identifier: "claude-\(id)", content: content, trigger: nil)

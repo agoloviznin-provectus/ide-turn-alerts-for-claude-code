@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""End-of-turn and needs-you alerts for Claude Code surfaces without a native one (VS Code panel).
+"""End-of-turn and needs-you alerts for Claude Code surfaces without a native one (the Claude Code
+extension panel in VS Code, Cursor or Antigravity).
 
 Runs as a plugin hook: python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/turn_alert.py" <Event>
 Events:
-  UserPromptSubmit  records when the turn started.
-  Stop              "Claude finished (<duration>)" after a turn of at least TURN_ALERTS_MIN_S seconds (30).
+  UserPromptSubmit  records when the turn started and removes this session's last banner.
+  Stop              removes this session's last banner, then "Claude finished (<duration>)" after a turn of
+                    at least TURN_ALERTS_MIN_S seconds (30).
   Notification      "Claude needs you" at once, for a permission prompt or a question.
 Reads the hook JSON on stdin, prints nothing, always exits 0.
 
@@ -14,9 +16,12 @@ Policy:
 - A detached child posts the alert TURN_ALERTS_DELAY_S seconds later (3) and skips it when the user is
   looking at the surface by then (macOS: the front app; Linux X11: the active window title).
 - One notification per session, replaced not stacked (id turn-<session>).
-- A click opens that session in VS Code: a deep link with the windowId of the VS Code window that
-  holds it (VS Code otherwise sends the link to its last active window). Elsewhere: the folder.
-- TURN_ALERTS=off turns the hook off. Nothing is read from the transcript.
+- A click opens that session in the editor that runs it (VS Code, Cursor, Antigravity; found by the
+  macOS bundle id the editor passes to its child processes): a deep link with the windowId of the
+  editor window that holds it (the editor otherwise sends the link to its last active window).
+  Elsewhere: the folder.
+- TURN_ALERTS=off turns the hook off. TURN_ALERTS_BODY=off leaves the reply text out of the banner.
+  Nothing is read from the transcript.
 
 Channels on macOS: the CCNotify app (see ccnotify/), then terminal-notifier, then osascript
 (osascript cannot open the session on click). Linux: notify-send. TURN_ALERTS_NOTIFY_CMD gets the short
@@ -48,10 +53,19 @@ WINDOW_RE = re.compile(r"/window(\d+)/exthost/")   # VS Code logs: <logs>/<start
 BUNDLE_RE = re.compile(r'bundleID="([^"]+)"')      # in `lsappinfo info -only bundleid` output
 # Surfaces where Claude Code or the app already posts its own alert.
 NATIVE_ALERT = frozenset(("desktop", "iterm2", "ghostty", "kitty"))
-# macOS bundle ids per surface, for the "is the user looking at it" check.
+# Editors built on VS Code that run the Claude Code extension: macOS bundle id -> the app's URL scheme.
+EDITORS = {
+    "com.microsoft.VSCode": "vscode",
+    "com.microsoft.VSCodeInsiders": "vscode-insiders",
+    "com.todesktop.230313mzl4w4u92": "cursor",
+    "com.google.antigravity-ide": "antigravity-ide",
+}
+VSCODE_SURFACES = ("vscode-panel", "vscode-terminal")
+# macOS bundle ids per surface, for the "is the user looking at it" check. For the editor surfaces
+# the alert names its editor; this list is the fallback when the editor is unknown.
 FRONT_APPS = {
-    "vscode-panel": ("com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"),
-    "vscode-terminal": ("com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"),
+    "vscode-panel": tuple(EDITORS),
+    "vscode-terminal": tuple(EDITORS),
     "apple-terminal": ("com.apple.Terminal",),
     "warp": ("dev.warp.Warp-Stable", "dev.warp.Warp"),
 }
@@ -177,13 +191,22 @@ def surface(env):
             "vscode": "vscode-terminal", "WarpTerminal": "warp"}.get(term, "unknown")
 
 
-def present(env, sf, platform):
-    """Is the user looking at this surface? True / False, or None when it cannot be told."""
-    if platform == "darwin" and sf in FRONT_APPS:
+def editor(env):
+    """The bundle id of the editor that runs this session, when it is one of EDITORS, else None.
+    macOS gives every app it starts __CFBundleIdentifier, and the editor's child processes keep it."""
+    bid = env.get("__CFBundleIdentifier", "")
+    return bid if bid in EDITORS else None
+
+
+def present(env, sf, platform, apps=None):
+    """Is the user looking at this surface? True / False, or None when it cannot be told.
+    apps: the bundle ids that count as this surface (default FRONT_APPS[sf])."""
+    apps = apps or FRONT_APPS.get(sf)
+    if platform == "darwin" and apps:
         exe = tool("lsappinfo", env)
         asn = out([exe, "front"], env).strip() if exe else ""
         m = BUNDLE_RE.search(out([exe, "info", "-only", "bundleid", asn], env)) if asn else None
-        return (m.group(1) in FRONT_APPS[sf]) if m else None
+        return (m.group(1) in apps) if m else None
     if platform.startswith("linux") and sf in FRONT_TITLES:
         exe = tool("xdotool", env)
         if not exe or not env.get("DISPLAY"):
@@ -194,7 +217,7 @@ def present(env, sf, platform):
 
 
 def vscode_window_id(pid, env, levels=4):
-    """The id of the VS Code window whose extension host started this Claude session, or None.
+    """The id of the editor window whose extension host started this Claude session, or None.
     The extension host keeps its log files open under .../window<id>/exthost/, so lsof on the
     hook's ancestors (hook -> claude -> extension host) finds the id. macOS and Linux."""
     ps, lsof = tool("ps", env), tool("lsof", env)
@@ -234,7 +257,9 @@ def banner_jobs(alert, env, platform):
         cc = find_ccnotify(env)
         if cc:
             argv = [cc, "post", "--id", group, "--title", title, "--body", body, "--folder", alert["folder"]]
-            jobs.append(("CCNotify", argv + (["--url", url] if url else []), {}))
+            argv += ["--url", url] if url else []
+            argv += ["--app", alert["editor"]] if alert.get("editor") else []
+            jobs.append(("CCNotify", argv, {}))
         tn = tool("terminal-notifier", env)
         if tn:
             argv = [tn, "-title", title, "-message", body, "-group", group]
@@ -253,6 +278,17 @@ def banner_jobs(alert, env, platform):
                 extra["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
             jobs.append(("notify-send", [ns, "--app-name=" + APP, "--", title, body], extra))
     return jobs
+
+
+def clear_job(shown, group, env):
+    """The command that removes the banner the channel `shown` posted for `group`, or None."""
+    if shown == "CCNotify":
+        cc = find_ccnotify(env)
+        return [cc, "remove", "--id", group] if cc else None
+    if shown == "terminal-notifier":
+        tn = tool("terminal-notifier", env)
+        return [tn, "-remove", group] if tn else None
+    return None                                 # osascript and notify-send banners cannot be removed
 
 
 def run_job(name, argv, extra, env):
@@ -306,6 +342,8 @@ def decide(event, data, env, now=None):
         return None
     turns = os.path.join(state_root(env), "turns")
     rec_path = os.path.join(turns, sid + ".json")
+    if event in ("UserPromptSubmit", "Stop") and not data.get("stop_hook_active"):
+        clear(turns, sid, env)
     rec = read_rec(rec_path)
     cwd = str(data.get("cwd") or rec.get("cwd") or os.getcwd())
     folder = os.path.basename(cwd.rstrip("/\\")) or cwd
@@ -347,10 +385,32 @@ def decide(event, data, env, now=None):
         return None
     rec.update({"last_kind": kind, "last_at": now, "cwd": cwd})
     write_rec(rec_path, rec)
-    url = "vscode://anthropic.claude-code/open?session=" + sid if sf == "vscode-panel" else None
-    return {"kind": kind, "title": title, "body": folder + ": " + body, "head": head,
+    ed = editor(env) if sf in VSCODE_SURFACES else None
+    scheme = EDITORS.get(ed or "", "vscode")
+    url = scheme + "://anthropic.claude-code/open?session=" + sid if sf == "vscode-panel" else None
+    text = folder if (env.get("TURN_ALERTS_BODY") or "").lower() == "off" else folder + ": " + body
+    return {"kind": kind, "title": title, "body": text, "head": head, "sid": sid,
             "group": "turn-" + sid, "folder": cwd, "url": url, "surface": sf, "force": force,
-            "ppid": os.getppid() if url else None}
+            "editor": ed, "ppid": os.getppid() if url else None}
+
+
+def clear(turns, sid, env):
+    """Remove the banner this session showed last, if a channel that can remove it posted it.
+    The removal runs detached, so the hook stays fast. The marker file is <sid>.shown."""
+    marker = os.path.join(turns, sid + ".shown")
+    try:
+        with open(marker, encoding="utf-8") as f:
+            shown = f.read().strip()
+        os.unlink(marker)
+    except OSError:
+        return
+    argv = clear_job(shown, "turn-" + sid, env)
+    if argv:
+        try:
+            subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, close_fds=True, env=env)
+        except OSError as e:
+            warn("could not remove the last banner (%s)" % e)
 
 
 def deliver(alert, env, delay=None):
@@ -359,13 +419,22 @@ def deliver(alert, env, delay=None):
     if delay > 0:
         time.sleep(delay)
     platform = env.get("TURN_ALERTS_PLATFORM") or sys.platform     # TURN_ALERTS_PLATFORM: test seam
-    if not alert.get("force") and present(env, alert["surface"], platform) is True:
+    apps = (alert["editor"],) if alert.get("editor") else None
+    if not alert.get("force") and present(env, alert["surface"], platform, apps) is True:
         return []
     if alert.get("url") and alert.get("ppid"):
         wid = vscode_window_id(alert["ppid"], env)
         if wid:                                 # route the click to the window that holds the session
             alert["url"] += "&windowId=" + wid
-    return post(alert, env, platform)
+    done = post(alert, env, platform)
+    shown = next((d for d in done if d in ("CCNotify", "terminal-notifier")), None)
+    if shown and alert.get("sid"):              # the next prompt or turn end removes this banner
+        try:
+            with open(os.path.join(state_root(env), "turns", alert["sid"] + ".shown"), "w", encoding="utf-8") as f:
+                f.write(shown)
+        except OSError as e:
+            warn("could not record the banner (%s)" % e)
+    return done
 
 
 def main(argv=None):

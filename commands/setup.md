@@ -1,9 +1,9 @@
 ---
-description: Check this Mac for turn-alerts and install the CCNotify banner app
+description: Check this Mac for ide-turn-alerts and install the CCNotify banner app
 allowed-tools: Bash(bash:*)
 ---
 
-# turn-alerts setup
+# ide-turn-alerts setup
 
 Run this command with the Bash tool, with a timeout of 300000 ms (the first build and the macOS permission question can take a few minutes):
 

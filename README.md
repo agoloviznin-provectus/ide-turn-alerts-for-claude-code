@@ -8,13 +8,13 @@ Status: **0.2.0, beta.**
 
 | Where | State |
 | --- | --- |
-| VS Code, Claude Code extension panel, macOS 27 | Tested live (banner, click, replace, removal) |
+| VS Code, Claude Code extension panel, macOS 27 | Tested live: "Claude finished" banner, click, replace, removal. The "Claude needs you" banner is covered by unit tests only |
 | Antigravity, Claude Code extension panel | Tested live (banner, click opens the session in Antigravity) |
 | Cursor (the app is now named Grok Build, 3.32.25), Claude Code extension panel | Tested live (banner, click opens the session in Cursor) |
 | Claude Code in the editor's terminal or in Terminal.app | Banner; a click opens the project folder, not the session |
 | iTerm2, Ghostty, Kitty, the Claude desktop app | No banner: they alert on their own |
 | Linux (`notify-send`) | Unit tests only |
-| Windows | Not supported |
+| Windows | Not supported yet |
 
 ## Requirements
 
@@ -70,7 +70,11 @@ The banner shows the project folder and the first line of Claude's reply or ques
 ## Turn it off or tune it
 
 - Turn the plugin off: `/plugin` → `ide-turn-alerts` → **Disable**.
-- Settings are environment variables. Put them in the `env` block of `~/.claude/settings.json`:
+- Settings are environment variables. Put them in the `env` block of `~/.claude/settings.json`, then start a new Claude session. For example:
+
+  ```json
+  { "env": { "IDE_TURN_ALERTS_BODY": "off", "IDE_TURN_ALERTS_MIN_S": "60" } }
+  ```
 
 | Variable | Default | Effect |
 | --- | --- | --- |
@@ -83,6 +87,11 @@ The banner shows the project folder and the first line of Claude's reply or ques
 | `IDE_TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
 
 Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it.
+
+## Update or remove
+
+- Update: in a terminal, `claude plugin marketplace update ide-turn-alerts` and `claude plugin update ide-turn-alerts@ide-turn-alerts`, then reload the editor window. Run `/ide-turn-alerts:setup` again when the release notes say CCNotify changed.
+- Remove: in a terminal, `claude plugin uninstall ide-turn-alerts@ide-turn-alerts` and `claude plugin marketplace remove ide-turn-alerts`. Then move `~/Applications/CCNotify.app` and `~/.cache/ide-turn-alerts` to the Trash.
 
 ## Troubleshooting
 

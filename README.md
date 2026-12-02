@@ -2,46 +2,70 @@
 
 A Claude Code plugin that shows a macOS banner when Claude finishes a long turn or needs your answer. A click on the banner opens the session that sent it.
 
-It is for the Claude Code panel in VS Code, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
+It is for the Claude Code extension panel in VS Code, Cursor and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
-Status: **0.1.0, beta.** Tested on macOS with the VS Code panel. Linux (`notify-send`) is covered by unit tests only. Windows is not supported.
+Status: **0.2.0, beta.**
+
+| Where | State |
+| --- | --- |
+| VS Code, Claude Code extension panel, macOS 27 | Tested live |
+| Antigravity, Claude Code extension panel | Unit tests; live check pending |
+| Cursor, Claude Code extension panel | Unit tests only (Cursor bundle id `com.todesktop.230313mzl4w4u92`, scheme `cursor`) |
+| Claude Code in the editor's terminal or in Terminal.app | Banner; a click opens the project folder, not the session |
+| iTerm2, Ghostty, Kitty, the Claude desktop app | No banner: they alert on their own |
+| Linux (`notify-send`) | Unit tests only |
+| Windows | Not supported |
+
+## Requirements
+
+- macOS 14 or newer.
+- Xcode Command Line Tools (`xcode-select --install`). They give `python3` (3.9 or newer, used by the hook) and `swiftc` (used to build the banner app). Without them, macOS asks to install the tools each time the hook runs.
 
 ## What you get
 
 | When | Banner | Click |
-|---|---|---|
-| A turn ends after 30 s or more | `Claude finished (2m)` and the first line of the reply | Opens that session in the VS Code window that holds it |
+| --- | --- | --- |
+| A turn ends after 30 s or more | `Claude finished (2m)` and the first line of the reply | Opens that session in the editor window that holds it |
 | Claude asks for a permission or asks you a question | `Claude needs you` and the question | The same |
 
-- No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is VS Code, nothing is shown.
-- One banner per session: a new one replaces the old one, so they do not pile up in Notification Center.
-- No banner in subagents, in places that alert on their own (iTerm2, Ghostty, Kitty, the Claude desktop app) and in headless runs (`claude -p`).
+- No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is the editor that runs the session, nothing is shown.
+- One banner per session: a new one replaces the old one. Your next prompt in that session, or the end of the next turn, removes it.
+- No banner in subagents and in headless runs (`claude -p`).
 - The hook reads no transcript and sends nothing off your machine.
 
 ## Install
 
-1. Add the marketplace and install the plugin in Claude Code:
+1. Install the plugin in Claude Code:
 
    ```text
    /plugin marketplace add agoloviznin-provectus/turn-alerts
    /plugin install turn-alerts@turn-alerts
    ```
 
-2. Install a notifier that can open the session on click. Pick one:
-   - **terminal-notifier** (simplest): `brew install terminal-notifier`
-   - **CCNotify** (banner under the name "Claude Code Notify", with an **Open** button): `ccnotify/build.sh --install` from a clone of this repo. It needs Xcode Command Line Tools. See [ccnotify/README.md](ccnotify/README.md).
+2. Run the setup command in Claude Code:
 
-   Without either one, the banner still appears through `osascript`, but a click opens Script Editor, not the session.
+   ```text
+   /turn-alerts:setup
+   ```
 
-3. Reload the VS Code window (Command Palette → **Developer: Reload Window**) or start a new Claude session.
+   It checks macOS and the Command Line Tools, builds the small banner app CCNotify ("Claude Code Notify") into `~/Applications`, and posts a test banner. It prints `READY` or `NOT READY` with the next step.
 
-4. The first banner may ask for permission. Allow notifications for terminal-notifier or "Claude Code Notify" in **System Settings › Notifications**.
+3. If setup says notifications are not allowed: in **System Settings › Notifications** (setup opens it), find **Claude Code Notify**, turn on **Allow notifications**, then run `/turn-alerts:setup` again.
 
-Needs `python3` 3.9 or newer (macOS has it with the Command Line Tools).
+4. Reload the editor window (Command Palette → **Developer: Reload Window**) or start a new Claude session.
+
+Without CCNotify, the hook uses `terminal-notifier` if it is installed (Homebrew), then `osascript`. With `osascript`, the banner appears, but a click opens Script Editor, not the session.
 
 ## Check that it works
 
-Send Claude a task that takes more than 30 s, then switch to another app at once. When Claude finishes, a banner appears. Click it: VS Code comes to the front with that session.
+Send Claude a task that takes more than 30 s, then switch to another app at once. When Claude finishes, a banner appears. Click it: the editor comes to the front with that session.
+
+## Privacy
+
+The banner shows the project folder and the first line of Claude's reply or question. Anyone who sees your screen sees it, also in a screen share. On client work:
+
+- set `TURN_ALERTS_BODY=off` (below): the banner shows only `Claude finished (2m)` and the folder name;
+- in **System Settings › Notifications › Show previews**, choose **When Unlocked**.
 
 ## Turn it off or tune it
 
@@ -49,25 +73,30 @@ Send Claude a task that takes more than 30 s, then switch to another app at once
 - Settings are environment variables. Put them in the `env` block of `~/.claude/settings.json`:
 
 | Variable | Default | Effect |
-|---|---|---|
+| --- | --- | --- |
 | `TURN_ALERTS` | on | `off` turns the hook off |
+| `TURN_ALERTS_BODY` | on | `off` leaves the reply text and the question out of the banner |
 | `TURN_ALERTS_MIN_S` | `30` | Shortest turn, in seconds, that gives a "Claude finished" banner |
 | `TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
-| `TURN_ALERTS_FORCE` | off | `1` shows the banner even when VS Code is in front or the host alerts on its own |
+| `TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
 | `TURN_ALERTS_NOTIFY_CMD` | none | A command to run on every alert, for example a phone push through ntfy. It gets the short text (`Claude finished (2m): my-project`) as its last argument, never the reply text |
 | `TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
 
+Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it.
+
 ## Troubleshooting
 
-- **No banner at all.** Check that the turn took 30 s or more and that VS Code was not in front 3 s after it ended. Check **System Settings › Notifications** for the notifier and that Focus or Do Not Disturb is off.
-- **The click opens a new empty chat.** You have several VS Code windows and the hook could not find which one holds the session (it uses `lsof`). Please report it with your VS Code version.
+- **No banner at all.** Run `/turn-alerts:setup`. Check that the turn took 30 s or more, that the editor was not in front 3 s after it ended, and that Focus or Do Not Disturb is off.
+- **The click opens a new empty chat or the wrong editor.** The hook could not find which editor or window holds the session. Please report it with the editor name and version.
 - **Two banners for one turn.** Another plugin or hook in your settings also posts a banner on `Stop`. Turn one of them off.
 
 ## How it works
 
-`hooks/hooks.json` runs `hooks/turn_alert.py` on three Claude Code hook events: `UserPromptSubmit` (records the start time), `Stop` (end of turn) and `Notification` (permission prompt or question). The script prints nothing, always exits 0 and returns in about 50 ms. A separate process waits 3 s, checks the app in front, finds the VS Code window id and posts the banner.
+`hooks/hooks.json` runs `hooks/turn_alert.py` on three Claude Code hook events: `UserPromptSubmit` (records the start time, removes the last banner), `Stop` (end of turn) and `Notification` (permission prompt or question). The script prints nothing, always exits 0 and returns in about 80 ms with about 20 MB of memory. A separate process waits 3 s, checks the app in front, finds the editor window id and posts the banner, then exits. Nothing keeps running in the background.
 
-The click uses the Claude Code extension link `vscode://anthropic.claude-code/open?session=<id>&windowId=<n>`. Without `windowId`, VS Code sends the link to the last active window, which may be another project.
+The editor comes from `__CFBundleIdentifier`, which macOS gives each app and its child processes. The click uses the Claude Code extension link in that editor's URL scheme, for example `vscode://anthropic.claude-code/open?session=<id>&windowId=<n>` or `antigravity-ide://…`. Without `windowId`, the editor sends the link to its last active window, which may be another project.
+
+Permissions: macOS asks only for notifications, for Claude Code Notify. The hook needs no Accessibility, Full Disk Access or screen recording permission. Claude Code runs plugin hooks with your user rights and without permission prompts, so read `hooks/turn_alert.py` before you install.
 
 Python 3.9+ standard library only.
 

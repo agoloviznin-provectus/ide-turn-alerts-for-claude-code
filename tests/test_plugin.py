@@ -34,9 +34,58 @@ class TestManifests(unittest.TestCase):
         self.assertEqual(mk["name"], "turn-alerts")
         self.assertEqual([(p["name"], p["source"]) for p in mk["plugins"]], [("turn-alerts", "./")])
 
-    def test_no_skills_agents_or_commands(self):
-        for folder in ("skills", "agents", "commands"):
+    def test_no_skills_or_agents_and_one_setup_command(self):
+        for folder in ("skills", "agents"):
             self.assertFalse(os.path.exists(os.path.join(REPO, folder)), folder)
+        self.assertEqual(os.listdir(os.path.join(REPO, "commands")), ["setup.md"])
+        with open(os.path.join(REPO, "commands", "setup.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn('bash "${CLAUDE_PLUGIN_ROOT}/ccnotify/setup.sh"', text)
+        self.assertTrue(os.access(os.path.join(REPO, "ccnotify", "setup.sh"), os.X_OK))
+
+
+FAKE_TOOL = """#!/bin/bash
+case "$(basename "$0")" in
+  uname) echo "${FAKE_UNAME:-Darwin}" ;;
+  sw_vers) echo "${FAKE_MACOS:-15.1}" ;;
+  xcode-select) [ -n "${FAKE_NO_CLT:-}" ] && exit 2; echo /Library/Developer/CommandLineTools ;;
+  xcrun) [ -n "${FAKE_NO_CLT:-}" ] && exit 1; echo /usr/bin/swiftc ;;
+esac
+"""
+
+
+class TestSetupScript(unittest.TestCase):
+    """ccnotify/setup.sh stops with one NOT READY line and the next step when something is missing.
+    The tools are fakes on PATH; the build and the test banner are never reached."""
+
+    def run_setup(self, **env):
+        tmp = tempfile.mkdtemp(prefix="turn-alerts-setup-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for name in ("uname", "sw_vers", "xcode-select", "xcrun"):
+            path = os.path.join(tmp, name)
+            with open(path, "w") as f:
+                f.write(FAKE_TOOL)
+            os.chmod(path, 0o755)
+        e = {"PATH": tmp + ":/bin:/usr/bin", "HOME": tmp}
+        e.update(env)
+        r = subprocess.run(["/bin/bash", os.path.join(REPO, "ccnotify", "setup.sh")], capture_output=True, text=True,
+                           env=e, timeout=30)
+        return r.returncode, r.stdout.strip().splitlines()[-1]
+
+    def test_not_macos(self):
+        code, last = self.run_setup(FAKE_UNAME="Linux")
+        self.assertEqual(code, 1)
+        self.assertTrue(last.startswith("NOT READY: turn-alerts banners need macOS"), last)
+
+    def test_old_macos(self):
+        code, last = self.run_setup(FAKE_MACOS="13.6")
+        self.assertEqual(code, 1)
+        self.assertIn("macOS 13.6. CCNotify needs macOS 14 or newer", last)
+
+    def test_no_command_line_tools(self):
+        code, last = self.run_setup(FAKE_NO_CLT="1")
+        self.assertEqual(code, 1)
+        self.assertIn("xcode-select --install", last)
 
 
 class TestHooksJson(unittest.TestCase):

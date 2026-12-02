@@ -2,7 +2,7 @@
 
 A Claude Code plugin that shows a macOS banner when Claude finishes a long turn or needs your answer. A click on the banner opens the session that sent it.
 
-It is for the Claude Code extension panel in VS Code, Cursor and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
+It is for the Claude Code extension panel in VS Code, Cursor (now Grok Build) and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
 Status: **0.2.0, beta.**
 
@@ -10,7 +10,7 @@ Status: **0.2.0, beta.**
 | --- | --- |
 | VS Code, Claude Code extension panel, macOS 27 | Tested live (banner, click, replace, removal) |
 | Antigravity, Claude Code extension panel | Tested live (banner, click opens the session in Antigravity) |
-| Cursor, Claude Code extension panel | Unit tests only (Cursor bundle id `com.todesktop.230313mzl4w4u92`, scheme `cursor`) |
+| Cursor (the app is now named Grok Build, 3.32.25), Claude Code extension panel | Tested live (banner, click opens the session in Cursor) |
 | Claude Code in the editor's terminal or in Terminal.app | Banner; a click opens the project folder, not the session |
 | iTerm2, Ghostty, Kitty, the Claude desktop app | No banner: they alert on their own |
 | Linux (`notify-send`) | Unit tests only |

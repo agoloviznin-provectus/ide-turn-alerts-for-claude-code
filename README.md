@@ -16,6 +16,12 @@ Status: **0.2.0, beta.**
 | Linux (`notify-send`) | Unit tests only |
 | Windows | Not supported yet |
 
+## Planned
+
+- **Windows:** banners and a click that opens the session.
+- **Other editors or environments:** on request. Please open an issue with the editor, its version and your OS.
+- **Progress and ETA for long tasks:** later, as part of this plugin.
+
 ## Requirements
 
 - macOS 14 or newer.

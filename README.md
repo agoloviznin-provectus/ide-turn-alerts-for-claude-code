@@ -23,7 +23,7 @@ Status: **0.1.0, beta.** Tested on macOS with the VS Code panel. Linux (`notify-
 1. Add the marketplace and install the plugin in Claude Code:
 
    ```text
-   /plugin marketplace add <org>/turn-alerts
+   /plugin marketplace add agoloviznin-provectus/turn-alerts
    /plugin install turn-alerts@turn-alerts
    ```
 

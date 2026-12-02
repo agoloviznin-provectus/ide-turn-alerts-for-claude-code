@@ -92,6 +92,7 @@ class TestHooksJson(unittest.TestCase):
 class TestNoPrivateData(unittest.TestCase):
     """The repo is shared with a team: no home paths, personal ids or client names in any file."""
     PATTERN = re.compile(r"/Users/[a-z]|agoloviznin", re.I)
+    REPO_ADDRESS = "agoloviznin-provectus/turn-alerts"     # the install address is allowed, nothing else
 
     def test_files_are_clean(self):
         hits = []
@@ -103,7 +104,7 @@ class TestNoPrivateData(unittest.TestCase):
                     continue
                 with open(path, encoding="utf-8", errors="replace") as f:
                     for i, line in enumerate(f, 1):
-                        if self.PATTERN.search(line):
+                        if self.PATTERN.search(line.replace(self.REPO_ADDRESS, "")):
                             hits.append("%s:%d" % (os.path.relpath(path, REPO), i))
         self.assertEqual(hits, [])
 

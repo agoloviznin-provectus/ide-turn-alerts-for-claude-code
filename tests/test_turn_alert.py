@@ -1,0 +1,302 @@
+"""Tests for hooks/turn_alert.py (end-of-turn and needs-you alerts).
+
+Run: python3 -m unittest discover -s tests -v
+Hook inputs are synthetic and follow the fields in the Claude Code hooks reference (Stop,
+Notification, UserPromptSubmit). Notifiers, lsappinfo, lsof and ps are fakes on PATH; nothing is
+posted for real.
+"""
+import json
+import os
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+HOOK = os.path.join(REPO, "hooks", "turn_alert.py")
+
+FAKE = """#!{exe}
+import json, os, sys
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps({{"name": os.path.basename(sys.argv[0]), "argv": sys.argv[1:],
+                        "msg": os.environ.get("TURN_ALERTS_MESSAGE"), "kind": os.environ.get("TURN_ALERTS_KIND")}}) + "\\n")
+sys.exit(int(os.environ.get("FAKE_EXIT_" + os.path.basename(sys.argv[0]).replace("-", "_"), "0")))
+"""
+LSAPPINFO = """#!{exe}
+import os, sys
+if sys.argv[1] == "front":
+    print("ASN:0x0-0x3d2dd2a:")
+else:   # the real multi-line output of lsappinfo info -only bundleid
+    print('[ NULL ]  ASN:0x0-0x3d2dd2a: (in front) \\n    bundleID="%s"\\n    bundle path=[ NULL ] ' % os.environ.get("FRONT_BUNDLE", "com.google.Chrome"))
+"""
+# lsof of the extension host: FAKE_WINDOW set -> a VS Code window log path; ps: every parent is 1
+LSOF = """#!{exe}
+import os
+w = os.environ.get("FAKE_WINDOW")
+if w:
+    print("p42\\nn/home/u/.config/Code/logs/20261202T094209/window%s/exthost/exthost.log" % w)
+"""
+PS = """#!{exe}
+print("    1")
+"""
+
+
+class TestTurnAlert(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="turn-alerts-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = os.path.join(self.tmp, "home")
+        self.state = os.path.join(self.tmp, "state")
+        self.fakebin = os.path.join(self.tmp, "fakebin")
+        self.fakelog = os.path.join(self.tmp, "notified.jsonl")
+        self.cwd = os.path.join(self.tmp, "my-project")
+        for d in (self.home, self.state, self.fakebin, self.cwd):
+            os.makedirs(d)
+        for name in ("osascript", "notify-send", "recorder"):
+            self.fake(os.path.join(self.fakebin, name), FAKE)
+        self.fake(os.path.join(self.fakebin, "lsappinfo"), LSAPPINFO)
+        self.fake(os.path.join(self.fakebin, "lsof"), LSOF)
+        self.fake(os.path.join(self.fakebin, "ps"), PS)
+        cc = os.path.join(self.home, "Applications", "CCNotify.app", "Contents", "MacOS")
+        os.makedirs(cc)
+        self.fake(os.path.join(cc, "ccnotify"), FAKE)
+        self.env = {k: v for k, v in os.environ.items()
+                    if not k.startswith(("SSH_", "CLAUDE_", "TURN_ALERTS", "FAKE_"))
+                    and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY")}
+        self.env.update({"HOME": self.home, "TURN_ALERTS_HOME": self.state, "FAKE_LOG": self.fakelog, "PATH": self.fakebin,
+                         "CLAUDE_CODE_ENTRYPOINT": "claude-vscode", "TURN_ALERTS_DELAY_S": "0",
+                         "TURN_ALERTS_PLATFORM": "darwin", "FRONT_BUNDLE": "com.google.Chrome"})
+
+    def fake(self, path, text):
+        with open(path, "w") as f:
+            f.write(text.format(exe=sys.executable))
+        os.chmod(path, 0o755)
+
+    def data(self, event, sid="sess-1", **extra):
+        d = {"session_id": sid, "transcript_path": "/t.jsonl", "cwd": self.cwd, "hook_event_name": event,
+             "permission_mode": "default"}
+        d.update(extra)
+        return d
+
+    def run_hook(self, data, env=None, raw=None, sync=True, event=None, allow_stderr=False):
+        e = dict(self.env)
+        e.update(env or {})
+        argv = [sys.executable, "-I", HOOK, event or data.get("hook_event_name")] + (["--sync"] if sync else [])
+        r = subprocess.run(argv, input=raw if raw is not None else json.dumps(data), capture_output=True, text=True,
+                           env=e, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "", "a turn hook must print nothing")
+        if not allow_stderr:
+            self.assertEqual(r.stderr, "", "the hook must not fail: " + r.stderr)
+        return r.stderr
+
+    def record(self, sid="sess-1", age=90.0, **extra):
+        turns = os.path.join(self.state, "turns")
+        os.makedirs(turns, exist_ok=True)
+        rec = {"prompt_at": time.time() - age, "cwd": self.cwd}
+        rec.update(extra)
+        with open(os.path.join(turns, sid + ".json"), "w") as f:
+            json.dump(rec, f)
+
+    def notified(self):
+        if not os.path.exists(self.fakelog):
+            return []
+        with open(self.fakelog) as f:
+            return [json.loads(x) for x in f if x.strip()]
+
+    def stop(self, sid="sess-1", **extra):
+        extra.setdefault("last_assistant_message", "All tests pass.\nDetails follow.")
+        extra.setdefault("stop_hook_active", False)
+        return self.data("Stop", sid=sid, **extra)
+
+    # --- UserPromptSubmit
+    def test_prompt_submit_writes_the_record_and_prunes(self):
+        turns = os.path.join(self.state, "turns")
+        os.makedirs(turns)
+        old = os.path.join(turns, "old.json")
+        with open(old, "w") as f:
+            f.write("{}")
+        os.utime(old, (time.time() - 8 * 86400, time.time() - 8 * 86400))
+        self.run_hook(self.data("UserPromptSubmit", prompt="run the tests"))
+        with open(os.path.join(turns, "sess-1.json")) as f:
+            rec = json.load(f)
+        self.assertAlmostEqual(rec["prompt_at"], time.time(), delta=5)
+        self.assertEqual(rec["cwd"], self.cwd)
+        self.assertFalse(os.path.exists(old))
+        self.assertEqual(self.notified(), [])
+
+    # --- Stop
+    def test_short_turn_is_silent(self):
+        self.record(age=10)
+        self.run_hook(self.stop())
+        self.assertEqual(self.notified(), [])
+
+    def test_no_record_is_silent(self):
+        self.run_hook(self.stop())
+        self.assertEqual(self.notified(), [])
+
+    def test_long_turn_posts_once_with_the_session_deep_link(self):
+        self.record(age=90)
+        self.run_hook(self.stop())
+        calls = self.notified()
+        self.assertEqual([c["name"] for c in calls], ["ccnotify"])
+        argv = calls[0]["argv"]
+        self.assertEqual(argv[argv.index("--id") + 1], "turn-sess-1")
+        self.assertEqual(argv[argv.index("--url") + 1], "vscode://anthropic.claude-code/open?session=sess-1")
+        self.assertEqual(argv[argv.index("--folder") + 1], self.cwd)
+        self.assertEqual(argv[argv.index("--title") + 1], "Claude finished (2m)")
+        self.assertEqual(argv[argv.index("--body") + 1], "my-project: All tests pass.")
+        # the same kind again within 5 s posts nothing (Stop followed by a repeat)
+        self.run_hook(self.stop())
+        self.assertEqual(len(self.notified()), 1)
+
+    def test_deep_link_names_the_vscode_window_that_holds_the_session(self):
+        # several VS Code windows: without windowId the link goes to the last active one
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"FAKE_WINDOW": "7"})
+        argv = self.notified()[0]["argv"]
+        self.assertEqual(argv[argv.index("--url") + 1],
+                         "vscode://anthropic.claude-code/open?session=sess-1&windowId=7")
+
+    def test_vscode_in_front_is_silent_unless_forced(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"FRONT_BUNDLE": "com.microsoft.VSCode"})
+        self.assertEqual(self.notified(), [])
+        self.record(sid="sess-2", age=90)
+        self.run_hook(self.stop(sid="sess-2"), env={"FRONT_BUNDLE": "com.microsoft.VSCode", "TURN_ALERTS_FORCE": "1"})
+        self.assertEqual(len(self.notified()), 1)      # force skips the presence check
+
+    def test_stop_hook_active_is_silent(self):
+        self.record(age=90)
+        self.run_hook(self.stop(stop_hook_active=True))
+        self.assertEqual(self.notified(), [])
+
+    def test_min_turn_is_configurable(self):
+        self.record(age=40)
+        self.run_hook(self.stop(), env={"TURN_ALERTS_MIN_S": "60"})
+        self.assertEqual(self.notified(), [])
+        self.run_hook(self.stop(), env={"TURN_ALERTS_MIN_S": "0"})
+        self.assertEqual(len(self.notified()), 1)
+
+    def test_long_message_is_cut_at_a_word_with_an_ellipsis(self):
+        self.record(age=90)
+        words = " ".join("word%d" % i for i in range(40))          # 40 words, about 270 characters
+        self.run_hook(self.stop(last_assistant_message="# heading\n\n" + words + "\nsecond line"))
+        argv = self.notified()[0]["argv"]
+        self.assertTrue(argv[argv.index("--body") + 1].startswith("my-project: # heading"))
+        self.record(sid="s2", age=90)
+        self.run_hook(self.stop(sid="s2", last_assistant_message=words))
+        argv = self.notified()[1]["argv"]
+        text = argv[argv.index("--body") + 1].split(": ", 1)[1]
+        self.assertLessEqual(len(text), 120)
+        self.assertRegex(text, r"word\d+…$")                       # cut after a whole word
+
+    # --- Notification
+    def test_permission_prompt_posts_at_once(self):
+        d = self.data("Notification", message="Claude needs your permission to use Bash", title="Permission needed",
+                      notification_type="permission_prompt")
+        self.run_hook(d)                                # no record, 0 s into the turn: still posts
+        calls = self.notified()
+        self.assertEqual(len(calls), 1)
+        argv = calls[0]["argv"]
+        self.assertEqual(argv[argv.index("--title") + 1], "Claude needs you")
+        self.assertEqual(argv[argv.index("--body") + 1], "my-project: Claude needs your permission to use Bash")
+        self.assertEqual(argv[argv.index("--id") + 1], "turn-sess-1")
+
+    def test_other_notification_types_are_silent(self):
+        for kind in ("idle_prompt", "auth_success", "plugin_notification", "agent_completed"):
+            with self.subTest(kind=kind):
+                self.run_hook(self.data("Notification", message="x", notification_type=kind))
+        self.assertEqual(self.notified(), [])
+
+    # --- channels
+    def test_channel_fallback_order_on_macos(self):
+        self.record(age=90)
+        self.fake(os.path.join(self.fakebin, "terminal-notifier"), FAKE)
+        # CCNotify fails (exit 2: notifications not allowed) -> terminal-notifier with the same group and URL
+        err = self.run_hook(self.stop(), env={"FAKE_EXIT_ccnotify": "2"}, allow_stderr=True)
+        self.assertIn("CCNotify failed with exit 2", err)
+        calls = self.notified()
+        self.assertEqual([c["name"] for c in calls], ["ccnotify", "terminal-notifier"])
+        argv = calls[1]["argv"]
+        self.assertEqual(argv[argv.index("-group") + 1], "turn-sess-1")
+        self.assertEqual(argv[argv.index("-open") + 1], "vscode://anthropic.claude-code/open?session=sess-1")
+        # no CCNotify, no terminal-notifier -> osascript
+        shutil.rmtree(os.path.join(self.home, "Applications"))
+        os.unlink(os.path.join(self.fakebin, "terminal-notifier"))
+        self.record(sid="s2", age=90)
+        self.run_hook(self.stop(sid="s2"))
+        self.assertEqual(self.notified()[-1]["name"], "osascript")
+
+    def test_linux_uses_notify_send(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"TURN_ALERTS_PLATFORM": "linux", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/x"})
+        calls = self.notified()
+        self.assertEqual([c["name"] for c in calls], ["notify-send"])
+        self.assertEqual(calls[0]["argv"][-2:], ["Claude finished (2m)", "my-project: All tests pass."])
+
+    # --- surfaces
+    def test_native_surfaces_are_silent_unless_forced(self):
+        self.record(age=90)
+        for env in ({"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}, {"CLAUDE_CODE_ENTRYPOINT": "", "TERM_PROGRAM": "iTerm.app"},
+                    {"CLAUDE_CODE_ENTRYPOINT": "", "KITTY_WINDOW_ID": "1"}):
+            with self.subTest(env=env):
+                self.run_hook(self.stop(), env=env)
+        self.assertEqual(self.notified(), [])
+        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "TURN_ALERTS_FORCE": "1"})
+        self.assertEqual(len(self.notified()), 1)
+
+    def test_headless_gets_only_the_notify_cmd_without_message_text(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})
+        self.assertEqual(self.notified(), [])
+        rec = os.path.join(self.fakebin, "recorder")
+        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "TURN_ALERTS_NOTIFY_CMD": rec})
+        calls = self.notified()
+        self.assertEqual([c["name"] for c in calls], ["recorder"])
+        self.assertEqual(calls[0]["argv"], ["Claude finished (2m): my-project"])
+        self.assertEqual(calls[0]["kind"], "turn")
+        self.assertNotIn("tests pass", json.dumps(calls))
+
+    def test_plain_terminal_posts_banner_without_url(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "", "TERM_PROGRAM": "Apple_Terminal"})
+        calls = self.notified()
+        self.assertEqual([c["name"] for c in calls], ["ccnotify"])
+        self.assertNotIn("--url", calls[0]["argv"])
+
+    # --- switches and robustness
+    def test_off_switch_and_subagents_are_silent(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), env={"TURN_ALERTS": "off"})
+        self.run_hook(self.stop(agent_id="a1", agent_type="Explore"))
+        self.assertEqual(self.notified(), [])
+
+    def test_bad_input_exits_0_and_prints_nothing(self):
+        err = self.run_hook({}, raw="not json", event="Stop", allow_stderr=True)
+        self.assertIn("skipped: JSONDecodeError", err)
+        self.run_hook({}, raw="", event="Stop")
+        self.run_hook({}, raw="[1,2]", event="Stop")
+        self.run_hook(self.data("Stop", session_id="../../x"))
+        self.assertEqual(self.notified(), [])
+
+    def test_detached_delivery_and_parent_timing(self):
+        times = []
+        for i in range(5):
+            self.record(sid="t%d" % i, age=90)
+            t = time.monotonic()
+            self.run_hook(self.stop(sid="t%d" % i), sync=False)
+            times.append(time.monotonic() - t)
+        deadline = time.monotonic() + 10
+        while len(self.notified()) < 5 and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(len(self.notified()), 5)
+        self.assertLess(statistics.median(times), 0.4, times)   # includes one interpreter start-up
+
+
+if __name__ == "__main__":
+    unittest.main()

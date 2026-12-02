@@ -1,0 +1,27 @@
+{
+  "description": "turn-alerts: 'Claude finished' after a long turn and 'Claude needs you' on a permission prompt or question, where the host has no alert of its own (VS Code panel)",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/turn_alert.py\" UserPromptSubmit", "timeout": 5 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/turn_alert.py\" Stop", "timeout": 5 }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog",
+        "hooks": [
+          { "type": "command", "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/turn_alert.py\" Notification", "timeout": 5 }
+        ]
+      }
+    ]
+  }
+}

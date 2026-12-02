@@ -1,0 +1,8 @@
+{
+  "name": "turn-alerts",
+  "displayName": "Turn alerts",
+  "version": "0.1.0",
+  "description": "A macOS banner when Claude finishes a long turn or needs your answer, for the VS Code panel and other places without a native alert. A click opens the right session.",
+  "author": { "name": "Alexey Goloviznin" },
+  "keywords": ["notifications", "vscode", "hooks", "macos"]
+}

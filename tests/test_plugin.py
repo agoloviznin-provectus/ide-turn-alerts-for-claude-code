@@ -147,6 +147,19 @@ class TestHooksJson(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class TestCCNotifySource(unittest.TestCase):
+    def test_click_opens_only_the_editor_and_settings_schemes(self):
+        sys.path.insert(0, os.path.join(REPO, "hooks"))
+        self.addCleanup(sys.path.remove, os.path.join(REPO, "hooks"))
+        import turn_alert
+        with open(os.path.join(REPO, "ccnotify", "main.swift"), encoding="utf-8") as f:
+            src = f.read()
+        line = next(l for l in src.splitlines() if l.startswith("let allowedSchemes"))
+        schemes = set(re.findall(r'"([^"]+)"', line))
+        self.assertEqual(schemes, set(turn_alert.EDITORS.values()) | {"x-apple.systempreferences"})
+        self.assertIn("allowedSchemes.contains(scheme)", src)
+
+
 class TestNoPrivateData(unittest.TestCase):
     """The repo is shared with a team: no home paths or personal ids in any file.
 

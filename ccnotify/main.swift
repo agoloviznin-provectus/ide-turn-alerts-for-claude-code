@@ -1,7 +1,7 @@
 // CCNotify: posts one macOS notification per Claude chat or job (same id replaces the last one).
 // A click on the notification, or its "Open" button, opens --url (for example the session deep link
-// vscode://anthropic.claude-code/open?session=<id>) or, without --url, the --folder in the editor
-// with bundle id --app (default: VS Code).
+// vscode://anthropic.claude-code/open?session=<id>; only the schemes in allowedSchemes) or, without an
+// allowed --url, the --folder in the editor with bundle id --app (default: VS Code).
 //   ccnotify post --id <id> [--title <text>] [--body <text>] [--folder <path>] [--url <url>]
 //                 [--app <bundle id>] [--sound off]
 //   ccnotify remove --id <id>      removes the notification with that id from Notification Center
@@ -11,6 +11,10 @@ import UserNotifications
 
 let defaultEditor = "com.microsoft.VSCode"
 let openCategory = "open-target"
+// A click opens --url only with one of these schemes: the editors' session links (the EDITORS table in
+// hooks/turn_alert.py) and the Notifications page of System Settings (setup's test banner). Any other
+// URL, such as file://, is ignored, so a caller cannot make a click open any file or app.
+let allowedSchemes: Set<String> = ["vscode", "vscode-insiders", "cursor", "antigravity-ide", "x-apple.systempreferences"]
 
 func fail(_ message: String, _ code: Int32) -> Never {
     FileHandle.standardError.write(Data("ccnotify: \(message)\n".utf8))
@@ -33,8 +37,11 @@ func parseOptions(_ args: [String]) -> [String: String] {
 
 func openTarget(_ info: [AnyHashable: Any]) {
     if let url = info["url"] as? String, let target = URL(string: url) {
-        NSWorkspace.shared.open(target)
-        return
+        if let scheme = target.scheme?.lowercased(), allowedSchemes.contains(scheme) {
+            NSWorkspace.shared.open(target)
+            return
+        }
+        FileHandle.standardError.write(Data("ccnotify: url scheme not allowed, not opened\n".utf8))
     }
     guard let folder = info["folder"] as? String else { return }
     let bundleID = info["app"] as? String ?? defaultEditor

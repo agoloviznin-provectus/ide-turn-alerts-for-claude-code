@@ -12,7 +12,7 @@ Reads the hook JSON on stdin, prints nothing, always exits 0.
 
 Policy:
 - No alert where the host notifies on its own (iTerm2, Ghostty, Kitty, the desktop app),
-  unless IDE_TURN_ALERTS_FORCE=1. Headless and SSH runs get only IDE_TURN_ALERTS_NOTIFY_CMD.
+  unless IDE_TURN_ALERTS_FORCE=1. Headless and SSH runs get no alert.
 - A detached child posts the alert IDE_TURN_ALERTS_DELAY_S seconds later (3) and skips it when the user is
   looking at the surface by then (macOS: the front app; Linux X11: the active window title).
 - One notification per session, replaced not stacked (id turn-<session>).
@@ -24,16 +24,13 @@ Policy:
   Nothing is read from the transcript.
 
 Channels on macOS: the CCNotify app (see ccnotify/), then terminal-notifier, then osascript
-(osascript cannot open the session on click). Linux: notify-send. IDE_TURN_ALERTS_NOTIFY_CMD gets the short
-head as its last argument and IDE_TURN_ALERTS_MESSAGE, IDE_TURN_ALERTS_KIND, IDE_TURN_ALERTS_SURFACE in its environment; it never
-gets the reply text.
+(osascript cannot open the session on click). Linux: notify-send. The hook runs no other command.
 
 Python 3.9+ standard library only.
 """
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -317,16 +314,6 @@ def post(alert, env, platform):
             if run_job(name, argv, extra, env):
                 done.append(name)
                 break
-    cmd = (env.get("IDE_TURN_ALERTS_NOTIFY_CMD") or "").strip()
-    if cmd:
-        try:
-            argv = shlex.split(cmd) + [alert["head"]]
-        except ValueError as e:
-            warn("IDE_TURN_ALERTS_NOTIFY_CMD cannot be parsed (%s)" % e)
-        else:
-            extra = {"IDE_TURN_ALERTS_MESSAGE": alert["head"], "IDE_TURN_ALERTS_KIND": alert["kind"], "IDE_TURN_ALERTS_SURFACE": alert["surface"]}
-            if run_job("IDE_TURN_ALERTS_NOTIFY_CMD", argv, extra, env):
-                done.append("IDE_TURN_ALERTS_NOTIFY_CMD")
     return done
 
 
@@ -359,7 +346,6 @@ def decide(event, data, env, now=None):
             return None
         kind, title = "needs-you", "Claude needs you"
         body = first_line(data.get("message")) or "waiting for your answer"
-        head = "Claude needs you: " + folder
     elif event == "Stop":
         if data.get("stop_hook_active"):
             return None
@@ -371,7 +357,6 @@ def decide(event, data, env, now=None):
             return None
         kind, title = "turn", "Claude finished (%s)" % fmt_dur(dur)
         body = first_line(data.get("last_assistant_message")) or "turn over"
-        head = title + ": " + folder
     else:
         return None
 
@@ -379,7 +364,7 @@ def decide(event, data, env, now=None):
     force = (env.get("IDE_TURN_ALERTS_FORCE") or "") not in ("", "0", "off")
     if sf in NATIVE_ALERT and not force:
         return None                             # the host alerts on its own
-    if sf in ("headless", "ssh") and not (env.get("IDE_TURN_ALERTS_NOTIFY_CMD") or "").strip() and not force:
+    if sf in ("headless", "ssh") and not force:
         return None
     if rec.get("last_kind") == kind and now - float(rec.get("last_at") or 0) < DEDUPE_S:
         return None
@@ -390,7 +375,7 @@ def decide(event, data, env, now=None):
     url = scheme + "://anthropic.claude-code/open?session=" + sid if sf == "vscode-panel" else None
     body_on = (env.get("IDE_TURN_ALERTS_BODY") or "off").lower() in ("on", "1", "yes")   # off by default
     text = folder + ": " + body if body_on else folder
-    return {"kind": kind, "title": title, "body": text, "head": head, "sid": sid,
+    return {"kind": kind, "title": title, "body": text, "sid": sid,
             "group": "turn-" + sid, "folder": cwd, "url": url, "surface": sf, "force": force,
             "editor": ed, "ppid": os.getppid() if url else None}
 

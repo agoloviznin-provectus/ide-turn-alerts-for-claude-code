@@ -226,7 +226,7 @@ class TestTurnAlert(unittest.TestCase):
 
     # --- reply text and removing old banners
     def test_shown_marker_path_uses_a_sanitised_id(self):
-        alert = {"kind": "turn", "title": "Claude finished (2m)", "body": "my-project", "head": "h",
+        alert = {"kind": "turn", "title": "Claude finished (2m)", "body": "my-project",
                  "sid": "../../evil", "group": "turn-x", "folder": self.cwd, "url": None,
                  "surface": "vscode-panel", "force": True, "editor": None, "ppid": None}
         r = subprocess.run([sys.executable, "-I", HOOK, "--deliver"], input=json.dumps(alert),
@@ -337,17 +337,12 @@ class TestTurnAlert(unittest.TestCase):
         self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "IDE_TURN_ALERTS_FORCE": "1"})
         self.assertEqual(len(self.notified()), 1)
 
-    def test_headless_gets_only_the_notify_cmd_without_message_text(self):
+    def test_headless_gets_no_alert_and_no_custom_command_runs(self):
         self.record(age=90)
-        self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})
-        self.assertEqual(self.notified(), [])
         rec = os.path.join(self.fakebin, "recorder")
         self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "IDE_TURN_ALERTS_NOTIFY_CMD": rec})
-        calls = self.notified()
-        self.assertEqual([c["name"] for c in calls], ["recorder"])
-        self.assertEqual(calls[0]["argv"], ["Claude finished (2m): my-project"])
-        self.assertEqual(calls[0]["kind"], "turn")
-        self.assertNotIn("tests pass", json.dumps(calls))
+        self.assertEqual(self.notified(), [])
+        self.assertNotIn("NOTIFY_CMD", open(HOOK, encoding="utf-8").read())
 
     def test_plain_terminal_posts_banner_without_url(self):
         self.record(age=90)

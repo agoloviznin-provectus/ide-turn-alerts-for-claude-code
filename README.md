@@ -4,7 +4,7 @@ Formerly `turn-alerts`. A Claude Code plugin that shows a macOS banner when Clau
 
 It is for the Claude Code extension panel in VS Code, Cursor (now Grok Build) and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
-Status: **0.3.1, beta.**
+Status: **0.3.2, beta.**
 
 | Where | State |
 | --- | --- |
@@ -77,9 +77,9 @@ With `IDE_TURN_ALERTS_BODY=on`, it also shows the first line (up to 120 characte
 
 The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py` with your user rights. It uses:
 
-- **Services:** none. No network calls; nothing leaves your machine, except through `IDE_TURN_ALERTS_NOTIFY_CMD` if you set one.
+- **Services:** none. No network calls; nothing leaves your machine.
 - **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id).
-- **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`; `notify-send` on Linux; your `IDE_TURN_ALERTS_NOTIFY_CMD`, if set.
+- **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`; `notify-send` on Linux. It runs no other command.
 - **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or `ide-turn-alerts` in the system temp folder if neither can be created. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
 - **Settings:** reads the `IDE_TURN_ALERTS_*` variables and `__CFBundleIdentifier`. It changes no Claude Code or macOS setting.
 
@@ -108,7 +108,6 @@ It downloads nothing and adds no login item or background service.
 | `IDE_TURN_ALERTS_MIN_S` | `30` | Shortest turn, in seconds, that gives a "Claude finished" banner |
 | `IDE_TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
 | `IDE_TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
-| `IDE_TURN_ALERTS_NOTIFY_CMD` | none | A command to run on every alert, for example a phone push through ntfy. It gets the short text (`Claude finished (2m): my-project`) as its last argument, never the reply text |
 | `IDE_TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
 
 Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it.

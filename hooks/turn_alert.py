@@ -83,8 +83,16 @@ def out(argv, env, timeout=CMD_TIMEOUT_S):
     return r.stdout if r.returncode == 0 else ""
 
 
+SYSTEM_DIRS = "/usr/bin:/bin:/usr/sbin:/sbin"
+SYSTEM_TOOLS = {"lsappinfo", "ps", "lsof", "osascript", "notify-send"}   # part of the OS: never taken from PATH first
+
+
 def tool(name, env):
-    path = (env.get("PATH") or "") + os.pathsep + "/usr/sbin:/usr/bin:/bin"
+    """Full path of a command. OS tools come from the system folders first, so a program with the same
+    name earlier in PATH cannot stand in for them; other tools (terminal-notifier, xdotool) come from PATH."""
+    system = env.get("IDE_TURN_ALERTS_SYSTEM_DIRS") or SYSTEM_DIRS     # IDE_TURN_ALERTS_SYSTEM_DIRS: test seam
+    user = env.get("PATH") or ""
+    path = system + os.pathsep + user if name in SYSTEM_TOOLS else user + os.pathsep + system
     return shutil.which(name, path=path)
 
 

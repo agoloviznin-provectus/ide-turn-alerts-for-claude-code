@@ -68,6 +68,7 @@ class TestTurnAlert(unittest.TestCase):
                     if not k.startswith(("SSH_", "CLAUDE_", "IDE_TURN_ALERTS", "FAKE_"))
                     and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY", "__CFBundleIdentifier")}
         self.env.update({"HOME": self.home, "IDE_TURN_ALERTS_HOME": self.state, "FAKE_LOG": self.fakelog, "PATH": self.fakebin,
+                         "IDE_TURN_ALERTS_SYSTEM_DIRS": self.fakebin,      # the fakes stand in for the OS tools
                          "CLAUDE_CODE_ENTRYPOINT": "claude-vscode", "IDE_TURN_ALERTS_DELAY_S": "0",
                          "IDE_TURN_ALERTS_PLATFORM": "darwin", "FRONT_BUNDLE": "com.google.Chrome",
                          "IDE_TURN_ALERTS_BODY": "on"})        # most tests check the reply text; the default is off
@@ -236,6 +237,21 @@ class TestTurnAlert(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.state, "turns", "evil.shown")))
         self.assertFalse(os.path.exists(os.path.join(self.state, "..", "evil.shown")))
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.state), "evil.shown")))
+
+    def test_os_tools_come_from_system_folders_before_path(self):
+        sysdir = os.path.join(self.tmp, "sys")
+        os.makedirs(sysdir)
+        for name in ("ps", "terminal-notifier"):
+            for d in (self.fakebin, sysdir):
+                self.fake(os.path.join(d, name), "")
+        sys.path.insert(0, os.path.dirname(HOOK))
+        self.addCleanup(sys.path.remove, os.path.dirname(HOOK))
+        import turn_alert
+        env = {"PATH": self.fakebin, "IDE_TURN_ALERTS_SYSTEM_DIRS": sysdir}
+        self.assertEqual(turn_alert.tool("ps", env), os.path.join(sysdir, "ps"))
+        self.assertEqual(turn_alert.tool("terminal-notifier", env), os.path.join(self.fakebin, "terminal-notifier"))
+        real = turn_alert.tool("ps", {"PATH": self.fakebin})     # no seam: the real system folders
+        self.assertIn(os.path.dirname(real), turn_alert.SYSTEM_DIRS.split(":"))
 
     def test_reply_text_is_off_by_default_and_with_body_off(self):
         del self.env["IDE_TURN_ALERTS_BODY"]

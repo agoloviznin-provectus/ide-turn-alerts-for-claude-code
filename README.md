@@ -21,6 +21,7 @@ Status: **0.4.0, beta.**
 ## Planned
 
 - **Windows:** banners and a click that opens the session. Plan: [docs/windows-spec.md](docs/windows-spec.md).
+- **Linux:** a click that opens the session, replace and remove, the right editor, a setup command. Plan: [docs/linux-spec.md](docs/linux-spec.md).
 - **Other editors or environments:** on request. Please open an issue with the editor, its version and your OS.
 - **Progress and ETA for long tasks:** later, as part of this plugin.
 

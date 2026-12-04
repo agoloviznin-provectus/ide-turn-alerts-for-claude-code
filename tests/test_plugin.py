@@ -139,21 +139,36 @@ class TestHooksJson(unittest.TestCase):
 
 
 class TestNoPrivateData(unittest.TestCase):
-    """The repo is shared with a team: no home paths, personal ids or client names in any file."""
-    PATTERN = re.compile(r"/Users/[a-z]|agoloviznin", re.I)
-    REPO_ADDRESS = "agoloviznin-provectus/ide-turn-alerts-for-claude-code"     # the install address is allowed, nothing else
+    """The repo is shared with a team: no home paths or personal ids in any file.
+
+    More words to block (for example client names) go one per line in `.private-words`,
+    a local file ignored by git, so the words themselves are never shared."""
+    WORDS = [r"/Users/[a-z]", "agoloviznin"]
+    REPO_ADDRESS = "agoloviznin-provectus/ide-turn-alerts-for-claude-code"     # the install address is allowed
+    LOCAL = (".library-owners.json", ".library-install.md", ".private-words")  # ignored by git
+
+    def pattern(self):
+        words = list(self.WORDS)
+        local = os.path.join(REPO, ".private-words")
+        if os.path.exists(local):
+            with open(local, encoding="utf-8") as f:
+                words += [re.escape(w.strip()) for w in f if w.strip()]
+        return re.compile("|".join(words), re.I)
 
     def test_files_are_clean(self):
-        hits = []
+        pattern, hits = self.pattern(), []
         for root, dirs, files in os.walk(REPO):
-            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "CCNotify.app")]
+            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", ".mypy_cache", "CCNotify.app")]
             for name in files:
                 path = os.path.join(root, name)
-                if path == os.path.abspath(__file__) or name in (".library-owners.json", ".library-install.md"):
-                    continue                    # local files for the library zip, ignored by git
+                if path == os.path.abspath(__file__) or name in self.LOCAL:
+                    continue
+                owners_file = os.path.relpath(path, REPO) == os.path.join(".claude-plugin", "plugin.json")
                 with open(path, encoding="utf-8", errors="replace") as f:
                     for i, line in enumerate(f, 1):
-                        if self.PATTERN.search(line.replace(self.REPO_ADDRESS, "")):
+                        if owners_file and '"email"' in line:
+                            continue            # library owners in metadata.owners (library copy only)
+                        if pattern.search(line.replace(self.REPO_ADDRESS, "")):
                             hits.append("%s:%d" % (os.path.relpath(path, REPO), i))
         self.assertEqual(hits, [])
 

@@ -3,3 +3,4 @@ __pycache__/
 ccnotify/CCNotify.app/
 .library-owners.json
 .library-install.md
+.private-words

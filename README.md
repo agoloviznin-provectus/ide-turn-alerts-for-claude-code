@@ -73,6 +73,16 @@ The banner shows the project folder and the first line of Claude's reply or ques
 - set `IDE_TURN_ALERTS_BODY=off` (below): the banner shows only `Claude finished (2m)` and the folder name;
 - in **System Settings › Notifications › Show previews**, choose **When Unlocked**.
 
+## What it touches
+
+The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py` with your user rights. It uses:
+
+- **Services:** none. No network calls; nothing leaves your machine, except through `IDE_TURN_ALERTS_NOTIFY_CMD` if you set one.
+- **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id).
+- **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`; `notify-send` on Linux; your `IDE_TURN_ALERTS_NOTIFY_CMD`, if set.
+- **Files:** writes only `~/.cache/ide-turn-alerts` (turn start times and the last banner per session). It reads no transcript.
+- **Settings:** reads the `IDE_TURN_ALERTS_*` variables and `__CFBundleIdentifier`. It changes no Claude Code or macOS setting. `/ide-turn-alerts:setup` builds CCNotify with `swiftc` into `~/Applications`; macOS then asks for the notification permission.
+
 ## Turn it off or tune it
 
 - Turn the plugin off: `/plugin` → `ide-turn-alerts` → **Disable**.

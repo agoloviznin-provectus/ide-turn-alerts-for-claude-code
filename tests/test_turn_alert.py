@@ -69,7 +69,8 @@ class TestTurnAlert(unittest.TestCase):
                     and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY", "__CFBundleIdentifier")}
         self.env.update({"HOME": self.home, "IDE_TURN_ALERTS_HOME": self.state, "FAKE_LOG": self.fakelog, "PATH": self.fakebin,
                          "CLAUDE_CODE_ENTRYPOINT": "claude-vscode", "IDE_TURN_ALERTS_DELAY_S": "0",
-                         "IDE_TURN_ALERTS_PLATFORM": "darwin", "FRONT_BUNDLE": "com.google.Chrome"})
+                         "IDE_TURN_ALERTS_PLATFORM": "darwin", "FRONT_BUNDLE": "com.google.Chrome",
+                         "IDE_TURN_ALERTS_BODY": "on"})        # most tests check the reply text; the default is off
 
     def fake(self, path, text):
         with open(path, "w") as f:
@@ -224,12 +225,24 @@ class TestTurnAlert(unittest.TestCase):
         self.assertNotIn("--app", argv)
 
     # --- reply text and removing old banners
-    def test_body_off_leaves_the_reply_text_out(self):
-        self.record(age=90)
-        self.run_hook(self.stop(), env={"IDE_TURN_ALERTS_BODY": "off"})
-        argv = self.notified()[0]["argv"]
-        self.assertEqual(argv[argv.index("--body") + 1], "my-project")
+    def test_reply_text_is_off_by_default_and_with_body_off(self):
+        del self.env["IDE_TURN_ALERTS_BODY"]
+        for sid, env in (("s1", None), ("s2", {"IDE_TURN_ALERTS_BODY": "off"})):
+            self.record(sid=sid, age=90)
+            self.run_hook(self.stop(sid=sid), env=env)
+        for note in self.notified():
+            self.assertEqual(note["argv"][note["argv"].index("--body") + 1], "my-project")
+        self.assertEqual(len(self.notified()), 2)
         self.assertNotIn("tests pass", json.dumps(self.notified()))
+
+    def test_detached_child_gets_the_alert_on_stdin_not_in_argv(self):
+        self.record(age=90)
+        self.run_hook(self.stop(), sync=False)
+        notes = self.wait_for(1)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("tests pass", notes[0]["argv"][notes[0]["argv"].index("--body") + 1])
+        src = open(HOOK, encoding="utf-8").read()
+        self.assertNotIn('"--deliver", json.dumps', src)
 
     def wait_for(self, count):
         deadline = time.monotonic() + 10

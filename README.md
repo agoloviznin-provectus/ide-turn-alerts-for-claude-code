@@ -4,7 +4,7 @@ Formerly `turn-alerts`. A Claude Code plugin that shows a macOS banner when Clau
 
 It is for the Claude Code extension panel in VS Code, Cursor (now Grok Build) and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
-Status: **0.2.0, beta.**
+Status: **0.3.0, beta.**
 
 | Where | State |
 | --- | --- |
@@ -31,13 +31,14 @@ Status: **0.2.0, beta.**
 
 | When | Banner | Click |
 | --- | --- | --- |
-| A turn ends after 30 s or more | `Claude finished (2m)` and the first line of the reply | Opens that session in the editor window that holds it |
-| Claude asks for a permission or asks you a question | `Claude needs you` and the question | The same |
+| A turn ends after 30 s or more | `Claude finished (2m)` and the project folder | Opens that session in the editor window that holds it |
+| Claude asks for a permission or asks you a question | `Claude needs you` and the project folder | The same |
 
 - No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is the editor that runs the session, nothing is shown.
 - One banner per session: a new one replaces the old one. Your next prompt in that session, or the end of the next turn, removes it.
 - No banner in subagents and in headless runs (`claude -p`).
 - The hook reads no transcript and sends nothing off your machine.
+- To see the first line of Claude's reply or question in the banner too, set `IDE_TURN_ALERTS_BODY=on` (see [Privacy](#privacy)).
 
 ## Install
 
@@ -68,10 +69,9 @@ Send Claude a task that takes more than 30 s, then switch to another app at once
 
 ## Privacy
 
-The banner shows the project folder and the first line of Claude's reply or question. Anyone who sees your screen sees it, also in a screen share. On client work:
+By default the banner shows only `Claude finished (2m)` or `Claude needs you` and the project folder name.
 
-- set `IDE_TURN_ALERTS_BODY=off` (below): the banner shows only `Claude finished (2m)` and the folder name;
-- in **System Settings › Notifications › Show previews**, choose **When Unlocked**.
+With `IDE_TURN_ALERTS_BODY=on`, it also shows the first line (up to 120 characters) of Claude's reply or question. Anyone who sees your screen sees it, also in a screen share. Keep it off on client work. If you turn it on, in **System Settings › Notifications › Show previews**, choose **When Unlocked**.
 
 ## What it touches
 
@@ -80,8 +80,17 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 - **Services:** none. No network calls; nothing leaves your machine, except through `IDE_TURN_ALERTS_NOTIFY_CMD` if you set one.
 - **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id).
 - **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`; `notify-send` on Linux; your `IDE_TURN_ALERTS_NOTIFY_CMD`, if set.
-- **Files:** writes only `~/.cache/ide-turn-alerts` (turn start times and the last banner per session). It reads no transcript.
-- **Settings:** reads the `IDE_TURN_ALERTS_*` variables and `__CFBundleIdentifier`. It changes no Claude Code or macOS setting. `/ide-turn-alerts:setup` builds CCNotify with `swiftc` into `~/Applications`; macOS then asks for the notification permission.
+- **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or `ide-turn-alerts` in the system temp folder if neither can be created. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
+- **Settings:** reads the `IDE_TURN_ALERTS_*` variables and `__CFBundleIdentifier`. It changes no Claude Code or macOS setting.
+
+`/ide-turn-alerts:setup` (`ccnotify/setup.sh` and `ccnotify/build.sh`) runs only when you call it. It:
+
+- reads `sw_vers`, and checks `xcode-select`, `xcrun` and `python3`;
+- builds CCNotify with `swiftc` in a temporary folder, copies the system sound `Glass.aiff` into it and signs it ad hoc with `codesign`;
+- replaces `~/Applications/CCNotify.app` (`rm -rf` on that one path, then a copy);
+- posts one test banner; macOS then asks for the notification permission. If notifications are not allowed, it opens **System Settings › Notifications**.
+
+It downloads nothing and adds no login item or background service.
 
 ## Turn it off or tune it
 
@@ -89,13 +98,13 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 - Settings are environment variables. Put them in the `env` block of `~/.claude/settings.json`, then start a new Claude session. For example:
 
   ```json
-  { "env": { "IDE_TURN_ALERTS_BODY": "off", "IDE_TURN_ALERTS_MIN_S": "60" } }
+  { "env": { "IDE_TURN_ALERTS_MIN_S": "60" } }
   ```
 
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `IDE_TURN_ALERTS` | on | `off` turns the hook off |
-| `IDE_TURN_ALERTS_BODY` | on | `off` leaves the reply text and the question out of the banner |
+| `IDE_TURN_ALERTS_BODY` | off | `on` adds the first line of the reply or question to the banner |
 | `IDE_TURN_ALERTS_MIN_S` | `30` | Shortest turn, in seconds, that gives a "Claude finished" banner |
 | `IDE_TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
 | `IDE_TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
@@ -107,7 +116,12 @@ Banner style: in **System Settings › Notifications › Claude Code Notify**, *
 ## Update or remove
 
 - Update: in a terminal, `claude plugin marketplace update ide-turn-alerts` and `claude plugin update ide-turn-alerts@ide-turn-alerts`, then reload the editor window. Run `/ide-turn-alerts:setup` again when the release notes say CCNotify changed.
-- Remove: in a terminal, `claude plugin uninstall ide-turn-alerts@ide-turn-alerts` and `claude plugin marketplace remove ide-turn-alerts`. Then move `~/Applications/CCNotify.app` and `~/.cache/ide-turn-alerts` to the Trash.
+- Remove: in a terminal, `claude plugin uninstall ide-turn-alerts@ide-turn-alerts` and `claude plugin marketplace remove ide-turn-alerts`.
+
+Removing the plugin leaves the banner app and its files. To remove them too:
+
+1. Move `~/Applications/CCNotify.app` and `~/.cache/ide-turn-alerts` to the Trash.
+2. In **System Settings › Notifications**, find **Claude Code Notify** and turn off **Allow notifications**.
 
 ## Troubleshooting
 
@@ -124,6 +138,10 @@ The editor comes from `__CFBundleIdentifier`, which macOS gives each app and its
 Permissions: macOS asks only for notifications, for Claude Code Notify. The hook needs no Accessibility, Full Disk Access or screen recording permission. Claude Code runs plugin hooks with your user rights and without permission prompts, so read `hooks/turn_alert.py` before you install.
 
 Python 3.9+ standard library only.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
 
 ## Development
 

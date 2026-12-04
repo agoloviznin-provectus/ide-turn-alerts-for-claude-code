@@ -30,9 +30,18 @@ class TestManifests(unittest.TestCase):
         m = load(PLUGIN_JSON)
         self.assertEqual(m["name"], "ide-turn-alerts")
         self.assertRegex(m["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(m["license"], "Apache-2.0")
+        self.assertTrue(os.path.exists(os.path.join(REPO, "LICENSE")))
+        if not os.path.exists(MARKET_JSON):
+            return                              # the library copy has no marketplace of its own
         mk = load(MARKET_JSON)
         self.assertEqual(mk["name"], "ide-turn-alerts")
         self.assertEqual([(p["name"], p["source"]) for p in mk["plugins"]], [("ide-turn-alerts", "./")])
+
+    def test_setup_command_may_run_only_setup_sh(self):
+        with open(os.path.join(REPO, "commands", "setup.md"), encoding="utf-8") as f:
+            head = f.read().split("---")[1]
+        self.assertIn('allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/ccnotify/setup.sh")', head)
 
     def test_no_skills_or_agents_and_one_setup_command(self):
         for folder in ("skills", "agents"):
@@ -132,7 +141,7 @@ class TestHooksJson(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("claude"), "claude CLI not on PATH")
     def test_claude_plugin_validate(self):
-        for target in (REPO, MARKET_JSON):
+        for target in [REPO] + ([MARKET_JSON] if os.path.exists(MARKET_JSON) else []):
             with self.subTest(target=target):
                 r = subprocess.run(["claude", "plugin", "validate", target], capture_output=True, text=True, timeout=90)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -145,7 +154,7 @@ class TestNoPrivateData(unittest.TestCase):
     a local file ignored by git, so the words themselves are never shared."""
     WORDS = [r"/Users/[a-z]", "agoloviznin"]
     REPO_ADDRESS = "agoloviznin-provectus/ide-turn-alerts-for-claude-code"     # the install address is allowed
-    LOCAL = (".library-owners.json", ".library-install.md", ".private-words")  # ignored by git
+    LOCAL = (".library-owners.json", ".library-install.md", ".library-update.md", ".private-words")  # ignored by git
 
     def pattern(self):
         words = list(self.WORDS)

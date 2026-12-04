@@ -20,7 +20,7 @@ Policy:
   macOS bundle id the editor passes to its child processes): a deep link with the windowId of the
   editor window that holds it (the editor otherwise sends the link to its last active window).
   Elsewhere: the folder.
-- IDE_TURN_ALERTS=off turns the hook off. IDE_TURN_ALERTS_BODY=off leaves the reply text out of the banner.
+- IDE_TURN_ALERTS=off turns the hook off. The banner shows the reply text only with IDE_TURN_ALERTS_BODY=on.
   Nothing is read from the transcript.
 
 Channels on macOS: the CCNotify app (see ccnotify/), then terminal-notifier, then osascript
@@ -388,7 +388,8 @@ def decide(event, data, env, now=None):
     ed = editor(env) if sf in VSCODE_SURFACES else None
     scheme = EDITORS.get(ed or "", "vscode")
     url = scheme + "://anthropic.claude-code/open?session=" + sid if sf == "vscode-panel" else None
-    text = folder if (env.get("IDE_TURN_ALERTS_BODY") or "").lower() == "off" else folder + ": " + body
+    body_on = (env.get("IDE_TURN_ALERTS_BODY") or "off").lower() in ("on", "1", "yes")   # off by default
+    text = folder + ": " + body if body_on else folder
     return {"kind": kind, "title": title, "body": text, "head": head, "sid": sid,
             "group": "turn-" + sid, "folder": cwd, "url": url, "surface": sf, "force": force,
             "editor": ed, "ppid": os.getppid() if url else None}
@@ -441,8 +442,8 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     env = dict(os.environ)
     try:
-        if "--deliver" in argv:                 # the detached child
-            deliver(json.loads(argv[argv.index("--deliver") + 1]), env)
+        if "--deliver" in argv:                 # the detached child; the alert comes on stdin, not in argv (ps)
+            deliver(json.loads(sys.stdin.read()), env)
             return 0
         data = json.loads(sys.stdin.read() or "{}")
         if not isinstance(data, dict):
@@ -454,9 +455,11 @@ def main(argv=None):
         if "--sync" in argv:
             deliver(alert, env)
             return 0
-        subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--deliver", json.dumps(alert)],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True, close_fds=True, env=env)
+        child = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--deliver"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True, close_fds=True, env=env)
+        child.stdin.write(json.dumps(alert).encode("utf-8"))   # a few hundred bytes: fits the pipe buffer
+        child.stdin.close()
     except Exception as exc:  # the alert is optional; never disturb the turn
         warn("skipped: %s" % type(exc).__name__)
     return 0

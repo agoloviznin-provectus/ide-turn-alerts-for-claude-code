@@ -1,6 +1,6 @@
 ---
 description: Check this Mac for ide-turn-alerts and install the CCNotify banner app
-allowed-tools: Bash(bash:*)
+allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/ccnotify/setup.sh")
 ---
 
 # ide-turn-alerts setup

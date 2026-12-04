@@ -80,7 +80,7 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 - **Services:** none. No network calls; nothing leaves your machine.
 - **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id).
 - **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`; `notify-send` on Linux. It runs no other command.
-- **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or `ide-turn-alerts` in the system temp folder if neither can be created. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
+- **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or, if that cannot be created, `ide-turn-alerts-<user id>` in the system temp folder. The temp folder is used only if it is a real folder owned by you and closed to others (mode 0700); otherwise the hook stays silent. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
 - **Settings:** reads the `IDE_TURN_ALERTS_*` variables and `__CFBundleIdentifier`. It changes no Claude Code or macOS setting.
 
 `/ide-turn-alerts:setup` (`ccnotify/setup.sh` and `ccnotify/build.sh`) runs only when you call it. It:

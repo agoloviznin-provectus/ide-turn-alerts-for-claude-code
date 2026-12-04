@@ -32,6 +32,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -99,14 +100,33 @@ def tool(name, env):
 # ---------------------------------------------------------------- state
 
 def state_root(env):
+    """The state folder, or None when there is no safe one (the hook then stays silent).
+    Fallback when the home one cannot be created: a per-user folder in the system temp folder. That
+    folder is shared with other users, so it is used only if it is a real folder (no symlink), owned by
+    this user and closed to others (mode 0700)."""
     root = env.get("IDE_TURN_ALERTS_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".cache", APP)
     root = os.path.abspath(os.path.expanduser(root))
     try:
         os.makedirs(os.path.join(root, "turns"), mode=0o700, exist_ok=True)
+        return root
     except OSError:
-        root = os.path.join(tempfile.gettempdir(), APP)
-        os.makedirs(os.path.join(root, "turns"), mode=0o700, exist_ok=True)
-    return root
+        pass
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    root = os.path.join(tempfile.gettempdir(), "%s-%d" % (APP, uid))
+    try:
+        for d in (root, os.path.join(root, "turns")):   # one by one: makedirs sets the mode only on the last
+            os.makedirs(d, mode=0o700, exist_ok=True)
+    except OSError:
+        return None
+    return root if all(private_dir(d, uid) for d in (root, os.path.join(root, "turns"))) else None
+
+
+def private_dir(path, uid):
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == uid and not st.st_mode & 0o077
 
 
 def safe_id(value):
@@ -335,7 +355,11 @@ def decide(event, data, env, now=None):
     sid = safe_id(data.get("session_id"))
     if not sid:
         return None
-    turns = os.path.join(state_root(env), "turns")
+    root = state_root(env)
+    if not root:
+        warn("no safe state folder; skipped")
+        return None
+    turns = os.path.join(root, "turns")
     rec_path = os.path.join(turns, sid + ".json")
     if event in ("UserPromptSubmit", "Stop") and not data.get("stop_hook_active"):
         clear(turns, sid, env)
@@ -423,9 +447,12 @@ def deliver(alert, env, delay=None):
     done = post(alert, env, platform)
     shown = next((d for d in done if d in ("CCNotify", "terminal-notifier")), None)
     sid = safe_id(alert.get("sid"))             # sanitised again here, so the path is safe on its own
-    if shown and sid:                           # the next prompt or turn end removes this banner
-        try:
-            with open(os.path.join(state_root(env), "turns", sid + ".shown"), "w", encoding="utf-8") as f:
+    root = state_root(env)
+    if shown and sid and root:                  # the next prompt or turn end removes this banner
+        try:                                    # O_NOFOLLOW: never write through a planted symlink
+            fd = os.open(os.path.join(root, "turns", sid + ".shown"),
+                         os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(shown)
         except OSError as e:
             warn("could not record the banner (%s)" % e)

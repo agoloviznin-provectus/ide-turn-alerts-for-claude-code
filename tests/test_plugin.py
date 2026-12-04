@@ -17,7 +17,7 @@ REPO = os.path.dirname(HERE)
 PLUGIN_JSON = os.path.join(REPO, ".claude-plugin", "plugin.json")
 MARKET_JSON = os.path.join(REPO, ".claude-plugin", "marketplace.json")
 HOOKS_JSON = os.path.join(REPO, "hooks", "hooks.json")
-STDLIB = {"json", "os", "re", "shutil", "subprocess", "sys", "tempfile", "time"}
+STDLIB = {"json", "os", "re", "shutil", "stat", "subprocess", "sys", "tempfile", "time"}
 
 
 def load(path):

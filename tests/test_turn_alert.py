@@ -253,6 +253,53 @@ class TestTurnAlert(unittest.TestCase):
         real = turn_alert.tool("ps", {"PATH": self.fakebin})     # no seam: the real system folders
         self.assertIn(os.path.dirname(real), turn_alert.SYSTEM_DIRS.split(":"))
 
+    # --- state folder fallback (issue #1)
+    def fallback_env(self):
+        blocker = os.path.join(self.tmp, "not-a-folder")
+        with open(blocker, "w") as f:
+            f.write("x")
+        tmpdir = os.path.join(self.tmp, "systmp")
+        os.makedirs(tmpdir)
+        env = {"IDE_TURN_ALERTS_HOME": os.path.join(blocker, "state"), "TMPDIR": tmpdir}
+        return env, os.path.join(tmpdir, "ide-turn-alerts-%d" % os.getuid())
+
+    def test_fallback_is_a_private_per_user_temp_folder(self):
+        env, fallback = self.fallback_env()
+        self.record(age=90)
+        self.run_hook(self.data("UserPromptSubmit"), env=env)
+        st = os.stat(fallback)
+        self.assertEqual((st.st_uid, st.st_mode & 0o777), (os.getuid(), 0o700))
+        self.assertTrue(os.path.exists(os.path.join(fallback, "turns", "sess-1.json")))
+
+    def test_planted_or_open_fallback_is_not_used(self):
+        env, fallback = self.fallback_env()
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(os.path.join(elsewhere, "turns"))
+        os.symlink(elsewhere, fallback)             # someone planted a link
+        err = self.run_hook(self.data("UserPromptSubmit"), env=env, allow_stderr=True)
+        self.assertIn("no safe state folder", err)
+        self.assertEqual(os.listdir(os.path.join(elsewhere, "turns")), [])
+        os.unlink(fallback)
+        os.makedirs(os.path.join(fallback, "turns"))
+        os.chmod(fallback, 0o777)                   # a folder others can write to
+        self.run_hook(self.data("UserPromptSubmit"), env=env, allow_stderr=True)
+        self.assertEqual(os.listdir(os.path.join(fallback, "turns")), [])
+
+    def test_shown_marker_does_not_follow_a_planted_link(self):
+        victim = os.path.join(self.tmp, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("keep me")
+        os.makedirs(os.path.join(self.state, "turns"), exist_ok=True)
+        os.symlink(victim, os.path.join(self.state, "turns", "sess-1.shown"))
+        alert = {"kind": "turn", "title": "Claude finished (2m)", "body": "my-project", "sid": "sess-1",
+                 "group": "turn-sess-1", "folder": self.cwd, "url": None, "surface": "vscode-panel",
+                 "force": True, "editor": None, "ppid": None}
+        subprocess.run([sys.executable, "-I", HOOK, "--deliver"], input=json.dumps(alert),
+                       capture_output=True, text=True, env=self.env, timeout=20)
+        self.assertEqual(len(self.notified()), 1)
+        with open(victim) as f:
+            self.assertEqual(f.read(), "keep me")
+
     def test_reply_text_is_off_by_default_and_with_body_off(self):
         del self.env["IDE_TURN_ALERTS_BODY"]
         for sid, env in (("s1", None), ("s2", {"IDE_TURN_ALERTS_BODY": "off"})):

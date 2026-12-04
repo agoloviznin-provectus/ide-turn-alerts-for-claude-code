@@ -4,7 +4,9 @@ Formerly `turn-alerts`. A Claude Code plugin that shows a macOS banner when Clau
 
 It is for the Claude Code extension panel in VS Code, Cursor (now Grok Build) and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
-Status: **0.3.2, beta.**
+Status: **0.4.0, beta.**
+
+**Updating to 0.4.0:** the banner app CCNotify changed (1.4: a click opens only editor session links). Run `/ide-turn-alerts:setup` once after the update.
 
 | Where | State |
 | --- | --- |

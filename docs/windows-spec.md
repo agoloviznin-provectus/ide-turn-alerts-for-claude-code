@@ -47,9 +47,11 @@ Stay with Python 3.9+ standard library only, plus PowerShell, which every Window
 
 The click link uses only the schemes in `EDITORS`, the same rule as CCNotify's `allowedSchemes` on macOS.
 
-PowerShell runs as `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ...`, with the toast text passed through environment variables, not pasted into the command, so quotes in a reply cannot break it.
+PowerShell runs as `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ...`, with the toast text passed on stdin, not pasted into the command or put in environment variables: quotes in a reply cannot break it, other users cannot read it, and it also works from WSL, where Windows programs see only the variables listed in `WSLENV`.
 
 ## Dev setup on Windows
+
+Working from Claude Code inside WSL: read [windows-handover.md](windows-handover.md) first.
 
 1. Install Git for Windows, Python 3.9 or newer (`winget` or python.org), VS Code with the Claude Code extension, and `gh`. Note which command starts Python (`python3`, `py -3` or `python`): it answers the "Hook start" question above.
 2. Before the clone, run `git config --global core.autocrlf input`. The repo's `.gitattributes` keeps all text files with LF line endings anyway.

@@ -1,3 +1,5 @@
 .DS_Store
 __pycache__/
 ccnotify/CCNotify.app/
+.library-owners.json
+.library-install.md

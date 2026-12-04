@@ -149,8 +149,8 @@ class TestNoPrivateData(unittest.TestCase):
             dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "CCNotify.app")]
             for name in files:
                 path = os.path.join(root, name)
-                if path == os.path.abspath(__file__):
-                    continue
+                if path == os.path.abspath(__file__) or name in (".library-owners.json", ".library-install.md"):
+                    continue                    # local files for the library zip, ignored by git
                 with open(path, encoding="utf-8", errors="replace") as f:
                     for i, line in enumerate(f, 1):
                         if self.PATTERN.search(line.replace(self.REPO_ADDRESS, "")):

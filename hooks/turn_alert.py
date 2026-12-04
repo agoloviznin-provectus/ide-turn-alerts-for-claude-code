@@ -429,9 +429,10 @@ def deliver(alert, env, delay=None):
             alert["url"] += "&windowId=" + wid
     done = post(alert, env, platform)
     shown = next((d for d in done if d in ("CCNotify", "terminal-notifier")), None)
-    if shown and alert.get("sid"):              # the next prompt or turn end removes this banner
+    sid = safe_id(alert.get("sid"))             # sanitised again here, so the path is safe on its own
+    if shown and sid:                           # the next prompt or turn end removes this banner
         try:
-            with open(os.path.join(state_root(env), "turns", alert["sid"] + ".shown"), "w", encoding="utf-8") as f:
+            with open(os.path.join(state_root(env), "turns", sid + ".shown"), "w", encoding="utf-8") as f:
                 f.write(shown)
         except OSError as e:
             warn("could not record the banner (%s)" % e)

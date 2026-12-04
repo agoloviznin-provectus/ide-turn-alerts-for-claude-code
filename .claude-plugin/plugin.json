@@ -1,7 +1,7 @@
 {
   "name": "ide-turn-alerts",
   "displayName": "IDE turn alerts for Claude Code (macOS)",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The Claude Code panel in VS Code, Cursor or Antigravity has no alert of its own. Get a macOS banner when Claude finishes a long turn or needs your answer; a click opens that session.",
   "author": {
     "name": "Alexey Goloviznin"

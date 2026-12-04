@@ -225,6 +225,18 @@ class TestTurnAlert(unittest.TestCase):
         self.assertNotIn("--app", argv)
 
     # --- reply text and removing old banners
+    def test_shown_marker_path_uses_a_sanitised_id(self):
+        alert = {"kind": "turn", "title": "Claude finished (2m)", "body": "my-project", "head": "h",
+                 "sid": "../../evil", "group": "turn-x", "folder": self.cwd, "url": None,
+                 "surface": "vscode-panel", "force": True, "editor": None, "ppid": None}
+        r = subprocess.run([sys.executable, "-I", HOOK, "--deliver"], input=json.dumps(alert),
+                           capture_output=True, text=True, env=self.env, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.notified()), 1)
+        self.assertTrue(os.path.exists(os.path.join(self.state, "turns", "evil.shown")))
+        self.assertFalse(os.path.exists(os.path.join(self.state, "..", "evil.shown")))
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.state), "evil.shown")))
+
     def test_reply_text_is_off_by_default_and_with_body_off(self):
         del self.env["IDE_TURN_ALERTS_BODY"]
         for sid, env in (("s1", None), ("s2", {"IDE_TURN_ALERTS_BODY": "off"})):

@@ -41,7 +41,7 @@ Status: **0.2.0, beta.**
 
 ## Install
 
-1. Install the plugin in Claude Code:
+1. Install the plugin. At Provectus, add **ide-turn-alerts** from the team plugin library in your Claude account. Elsewhere, run in Claude Code:
 
    ```text
    /plugin marketplace add agoloviznin-provectus/ide-turn-alerts-for-claude-code

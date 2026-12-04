@@ -25,7 +25,7 @@ if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; t
 fi
 echo "ok  $(python3 --version 2>&1)"
 
-if ! "$HERE/build.sh" --install >/dev/null 2>&1; then
+if ! bash "$HERE/build.sh" --install >/dev/null 2>&1; then
   stop "CCNotify did not build. Run this to see the error: bash \"$HERE/build.sh\" --install"
 fi
 echo "ok  CCNotify installed in ~/Applications"

@@ -50,6 +50,14 @@ Linux:
 - The hook reads no transcript and sends nothing off your machine.
 - To see the first line of Claude's reply or question in the banner too, set `IDE_TURN_ALERTS_BODY=on` (see [Privacy](#privacy)).
 
+### Known limits
+
+- "Are you looking" checks the app in front, not the window. If another window of the same editor (another project) is in front, no banner is shown for this session either. macOS and Linux.
+- `Claude needs you` stays after you answer, until the turn ends or you send the next prompt: the plugin does not watch for the answer itself.
+- Linux: notifications that stay on screen use the critical level, so they also show in Do Not Disturb. Set `IDE_TURN_ALERTS_STAY` to `needs-you` or `off` if that is too much (see [Turn it off or tune it](#turn-it-off-or-tune-it)).
+- Linux: the GNOME extension lists the GNOME versions it supports. After a new GNOME release (about every six months), GNOME turns it off until the plugin has an update for that version and you run `/ide-turn-alerts:setup` again. Until then the notification shows also while you look at the editor.
+- Linux: a click opens the session, and the next prompt removes the notification, for 4 hours (`IDE_TURN_ALERTS_WAIT_S`). Then the notification is removed.
+
 ## Install
 
 1. Install the plugin in Claude Code:

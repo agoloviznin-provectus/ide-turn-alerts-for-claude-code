@@ -12,7 +12,7 @@ Why this order: a market check on 5 Dec 2026 (sources at the end). Where people 
    | # | Check | Result | How it was checked |
    | --- | --- | --- | --- |
    | 1 | Turn of 10 s or more, another app in front | Pass | Live in the VS Code panel: `Claude finished (26s)` through CCNotify, about 3 s after the turn |
-   | 2 | Click on the banner | Pass | Live: VS Code came to the front and opened that session's tab. One window only, so the choice between several windows (`windowId`) is not checked |
+   | 2 | Click on the banner | Pass | Live: VS Code came to the front and opened that session's tab. With two windows open (session in window A, window B last active) the click brought window A forward and left B unchanged, so the `windowId` routing works |
    | 3 | Editor in front | Pass | Live: no banner |
    | 4 | Turn shorter than 10 s | Pass | Live: no banner |
    | 5 | `Claude needs you` | Pass, hook only | The hook was driven with a permission event; Auto mode gives no real prompt in the panel |
@@ -20,7 +20,7 @@ Why this order: a market check on 5 Dec 2026 (sources at the end). Where people 
    | 7 | Dropped alert does not block the next one (`undo_dedupe`) | Pass, hook only | The installed hook was driven with two turns 3.9 s apart |
    | 8 | Prompt within the 3 s delay drops the alert (0.5.1) | Pass, hook only | The installed hook was driven; a control turn without a new prompt gave the banner |
 
-   Not checked: several VS Code windows open, a real permission prompt (needs a manual-permission session), iTerm2 and the desktop app (they alert on their own).
+   Not checked: a real permission prompt (needs a manual-permission session), iTerm2 and the desktop app (they alert on their own).
 3. **Antigravity scheme on macOS. Done 5 Dec 2026, no code change.** Antigravity IDE 2.9.0 on macOS (bundle id `com.google.antigravity-ide`) registers only `antigravity-ide://` (`Info.plist` and `product.json`); macOS has no handler for `antigravity://` (LaunchServices: none). `EDITORS` and CCNotify's `allowedSchemes` already use `antigravity-ide`, so they match. Not checked: a banner click into Antigravity on a Mac (the hook sets the right link; the live click was done on Linux only), and older Antigravity 1.x builds on macOS.
 
 4. **Review findings in 0.5.0 code. Done 5 Dec 2026** (see the outcome at the end of review-handover.md). Two possible bugs (dedupe is recorded before the "are you looking" check; a possible race around `SIGUSR1` in `deliver_dbus`) and a few README and test fixes, in [review-handover.md](review-handover.md). Done when: each point there is fixed or marked as not a problem.

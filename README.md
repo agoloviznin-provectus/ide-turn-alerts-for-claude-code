@@ -60,7 +60,7 @@ Linux:
 - Linux: notifications that stay on screen use the critical level, so they also show in Do Not Disturb. Set `IDE_TURN_ALERTS_STAY` to `needs-you` or `off` if that is too much (see [Turn it off or tune it](#turn-it-off-or-tune-it)).
 - Linux: the GNOME extension lists the GNOME versions it supports. After a new GNOME release (about every six months), GNOME turns it off until the plugin has an update for that version and you run `/ide-turn-alerts:setup` again. Until then the notification shows also while you look at the editor.
 - Linux: Antigravity IDE as a Snap registers its link handler without `--open-url`, so `xdg-open` would open an empty window. The hook runs the editor with `--open-url` in that case. The editor asks once whether the Claude Code extension may open the link; answer Open (or tick "Do not ask me again").
-- Linux, not checked yet: VS Code stable (the `.deb`, Snap and Flatpak builds), Antigravity 1.x, VSCodium and Windsurf, KDE and Xfce, X11 sessions, and GNOME versions other than 50. The code knows these names and paths, but nobody has run them. Please report what you see.
+- Linux, not checked yet: the Snap and Flatpak builds of VS Code stable (the `.deb` build 1.149 was checked: banner, silent in front, click), Antigravity 1.x, VSCodium and Windsurf, KDE and Xfce, X11 sessions, and GNOME versions other than 50. The code knows these names and paths, but nobody has run them. Please report what you see.
 - Linux: a click opens the session, and the next prompt removes the notification, for 4 hours (`IDE_TURN_ALERTS_WAIT_S`). Then the notification is removed.
 
 ## Install

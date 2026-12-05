@@ -1,6 +1,6 @@
 # Windows support: spec
 
-Status: draft, 2 Dec 2026, updated 4 Dec 2026 for 0.4.0. Not started. Build it on a Windows machine with Claude Code, so each step can be checked live.
+Status: draft, 2 Dec 2026, updated 4 Dec 2026 for 0.4.0 and 5 Dec 2026 (Linux 0.5.x merged and macOS checked, so shared code is stable). Not started. Build it on a Windows machine with Claude Code, so each step can be checked live.
 
 ## Goal
 

@@ -2,7 +2,15 @@
 
 For Claude Code working on a Windows machine with the plugin author. Read this file first, then [windows-spec.md](windows-spec.md). The spec says **what** to build; this file says how to start, what to decide first and how to work.
 
-Written 4 Dec 2026, at plugin version 0.4.0.
+Written 4 Dec 2026, at plugin version 0.4.0. Updated 5 Dec 2026 for 0.5.1 (`main` at `7061750`).
+
+## What changed since 4 Dec (read this first)
+
+- **Linux support is merged** (0.5.0, PR #6) and reviewed (0.5.1, PRs #7 and #8). The hook now has a Linux branch: `surface()`, the delivery step, `undo_dedupe` and a 10 s minimum turn are shared code. Read `docs/linux-spec.md` and the Linux branch of `hooks/turn_alert.py` before you add a Windows branch; copy its shape (platform seam, fake tools in tests).
+- **macOS is checked live for 0.5.x** (table in `docs/backlog.md`, "Now" item 2). The shared code did not break it.
+- **Tests:** 70 pass (3 skipped on macOS), baseline for your first run.
+- **Old text below:** where it says Linux support is "part of the next version", that is done. Windows is the next item in the backlog ("Next", item 1).
+- **Branch name:** use `feat/windows-support` (or `feat/wsl-support`), as before. A local macOS branch `feat/banner-log` (banner log, version 0.6.0) is not pushed and not part of this work; expect a version number clash and pick the next free version when you release (ask the author).
 
 ## The setup on that machine
 
@@ -82,7 +90,7 @@ Clone: `git clone https://github.com/agoloviznin-provectus/ide-turn-alerts-for-c
 ## Not on this machine
 
 - Sharing to the Provectus skill library: the zip is built on the author's Mac (`scripts/library-zip.sh` needs files that are not in git). Do not try to build or share it here.
-- Linux support (`docs/linux-spec.md`) and GitHub issues #4 and #5 go into the same next version, but are not part of this work unless the author says so.
+- GitHub issues #4 and #5 are not part of this work unless the author says so. Linux support is already merged (see the top of this file).
 
 ## When you finish
 

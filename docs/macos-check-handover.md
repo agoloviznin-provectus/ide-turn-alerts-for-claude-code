@@ -35,7 +35,7 @@ Do these in the Claude Code panel of VS Code, Cursor or Antigravity, whichever t
 | 6 | Send the next prompt | The old banner disappears |
 | 7 | Let a turn end while the editor is in front (no banner), then right after, a second turn ends with another app in front | The second banner appears (this is the `undo_dedupe` fix) |
 
-Useful: `IDE_TURN_ALERTS_MIN_S=10` is the default; the hook writes state in `~/.claude/ide-turn-alerts/` (one `<session>.json` per session).
+Useful: `IDE_TURN_ALERTS_MIN_S=10` is the default; the hook writes state in `~/.cache/ide-turn-alerts/` (one `<session>.json` per session under `turns/`).
 
 ## Step 3: report
 

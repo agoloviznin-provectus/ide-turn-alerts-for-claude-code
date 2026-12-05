@@ -7,8 +7,21 @@ Why this order: a market check on 5 Dec 2026 (sources at the end). Where people 
 ## Now: finish 0.5.0 (Linux)
 
 1. **Cursor and Antigravity on Linux, live. Done 5 Dec 2026** (Cursor 3.33 `.deb`, Antigravity IDE 2.9 Snap, GNOME 50; the next-prompt removal was checked in VS Code only). Found while preparing: Cursor 3.x runs as `/usr/share/cursor/grokbuild` (fixed: `grokbuild` maps to Cursor), and Antigravity 1.23 on Linux registers `antigravity://`, not `antigravity-ide://` (fixed: on Linux the scheme comes from the editor's `resources/app/product.json`, checked against `LINUX_SCHEMES`). Done when: in both editors, from the Claude Code panel, a long turn gives a notification, a click opens the session, the next prompt removes it, and the GNOME extension recognises the window (no notification while it is in front).
-2. **macOS check of the 0.5.0 branch.** Steps: [macos-check-handover.md](macos-check-handover.md). Done when: unit tests pass on a Mac and one live `Claude finished` with a click works.
-3. **Antigravity scheme on macOS.** The macOS code and CCNotify allow `antigravity-ide://`; Linux shows that Antigravity can also use `antigravity://`. Done when: checked on a Mac which scheme the current Antigravity registers, and CCNotify's `allowedSchemes` and `EDITORS` match it.
+2. **macOS check of 0.5.x. Done 5 Dec 2026** (macOS 27.3, plugin 0.5.1 from the clone, CCNotify 1.5, VS Code 2.1.337 extension, Claude Code in Auto mode). Steps: [macos-check-handover.md](macos-check-handover.md). 70 unit tests pass on the Mac. Results of the checks in the handover:
+
+   | # | Check | Result | How it was checked |
+   | --- | --- | --- | --- |
+   | 1 | Turn of 10 s or more, another app in front | Pass | Live in the VS Code panel: `Claude finished (26s)` through CCNotify, about 3 s after the turn |
+   | 2 | Click on the banner | Pass | Live: VS Code came to the front and opened that session's tab. With two windows open (session in window A, window B last active) the click brought window A forward and left B unchanged, so the `windowId` routing works |
+   | 3 | Editor in front | Pass | Live: no banner |
+   | 4 | Turn shorter than 10 s | Pass | Live: no banner |
+   | 5 | `Claude needs you` | Pass, hook only | The hook was driven with a permission event; Auto mode gives no real prompt in the panel |
+   | 6 | The next prompt removes the banner | Pass | Live: `remove` right after the prompt, twice |
+   | 7 | Dropped alert does not block the next one (`undo_dedupe`) | Pass, hook only | The installed hook was driven with two turns 3.9 s apart |
+   | 8 | Prompt within the 3 s delay drops the alert (0.5.1) | Pass, hook only | The installed hook was driven; a control turn without a new prompt gave the banner |
+
+   Not checked: a real permission prompt (needs a manual-permission session), iTerm2 and the desktop app (they alert on their own).
+3. **Antigravity scheme on macOS. Done 5 Dec 2026, no code change.** Antigravity IDE 2.9.0 on macOS (bundle id `com.google.antigravity-ide`) registers only `antigravity-ide://` (`Info.plist` and `product.json`); macOS has no handler for `antigravity://` (LaunchServices: none). `EDITORS` and CCNotify's `allowedSchemes` already use `antigravity-ide`, so they match. Not checked: a banner click into Antigravity on a Mac (the hook sets the right link; the live click was done on Linux only), and older Antigravity 1.x builds on macOS.
 
 4. **Review findings in 0.5.0 code. Done 5 Dec 2026** (see the outcome at the end of review-handover.md). Two possible bugs (dedupe is recorded before the "are you looking" check; a possible race around `SIGUSR1` in `deliver_dbus`) and a few README and test fixes, in [review-handover.md](review-handover.md). Done when: each point there is fixed or marked as not a problem.
 5. **Second review of the merged 0.5.0 code. Done 5 Dec 2026** (0.5.1): an editor updated while it runs (`/proc/<pid>/exe` ends in ` (deleted)`) is still recognised; an editor started for a click is not killed after 10 s; a signal after a click no longer loses it; the next prompt also closes notifications of an older plugin version; a prompt sent within the 3 s delay drops the alert; a click on a notification without a link opens nothing. Each has a test that fails without the fix.

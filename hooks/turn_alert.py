@@ -981,7 +981,10 @@ def open_url(url, token, env, exe=None):
     extra = {"XDG_ACTIVATION_TOKEN": token, "DESKTOP_STARTUP_ID": token} if token else {}
     if (exe and os.path.isabs(exe) and LINUX_EDITORS.get(os.path.basename(exe)) and os.access(exe, os.X_OK)
             and not handler_takes_link(scheme, env)):
-        return run_job("editor", [exe, "--no-sandbox", "--open-url", url], extra, env)
+        # Not the extension host's own variables (VSCODE_*, ELECTRON_*): with them the editor starts as a
+        # second, separate instance instead of handing the link to the running one.
+        clean = {k: v for k, v in env.items() if not k.startswith(("VSCODE_", "ELECTRON_"))}
+        return run_job("editor", [exe, "--no-sandbox", "--open-url", url], extra, clean)
     xdg = tool("xdg-open", env)
     if not xdg:
         warn("xdg-open is missing; cannot open the session")

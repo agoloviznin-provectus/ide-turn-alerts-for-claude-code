@@ -28,7 +28,8 @@ import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({{"name": os.path.basename(sys.argv[0]), "argv": sys.argv[1:],
                         "msg": os.environ.get("IDE_TURN_ALERTS_MESSAGE"), "kind": os.environ.get("IDE_TURN_ALERTS_KIND"),
-                        "token": os.environ.get("XDG_ACTIVATION_TOKEN")}}) + "\\n")
+                        "token": os.environ.get("XDG_ACTIVATION_TOKEN"),
+                        "vscode_env": sorted(k for k in os.environ if k.startswith(("VSCODE_", "ELECTRON_")))}}) + "\\n")
 sys.exit(int(os.environ.get("FAKE_EXIT_" + os.path.basename(sys.argv[0]).replace("-", "_"), "0")))
 """
 LSAPPINFO = """#!{exe}
@@ -573,6 +574,7 @@ class TestTurnAlert(unittest.TestCase):
                 with open(os.path.join(apps, "antigravity-ide.desktop"), "w") as f:
                     f.write("[Desktop Entry]\n%s\nMimeType=x-scheme-handler/antigravity-ide;\n" % exec_line)
                 env = self.linux(exe=exe, window="1")
+                env.update({"VSCODE_IPC_HOOK": "/run/user/1/vscode.sock", "ELECTRON_RUN_AS_NODE": "1"})   # the extension host's
                 self.record(age=90)
                 self.run_hook(self.stop(), env=env)
                 url = "antigravity-ide://anthropic.claude-code/open?session=sess-1&windowId=1"
@@ -580,6 +582,7 @@ class TestTurnAlert(unittest.TestCase):
                     opened, = [c for c in self.notified() if c["name"] == "antigravity-ide"]
                     self.assertEqual(opened["argv"], ["--no-sandbox", "--open-url", url])
                     self.assertEqual(opened["token"], "tok-1")
+                    self.assertEqual(opened["vscode_env"], [])      # a clean environment, or it starts a new instance
                     self.assertEqual([c for c in self.notified() if c["name"] == "xdg-open"], [])
                 else:
                     opened, = [c for c in self.notified() if c["name"] == "xdg-open"]

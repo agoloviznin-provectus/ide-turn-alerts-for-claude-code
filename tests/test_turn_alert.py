@@ -8,6 +8,7 @@ posted for real.
 import json
 import os
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -579,7 +580,8 @@ class TestTurnAlert(unittest.TestCase):
                 self.record(age=90)
                 self.run_hook(self.stop(), env=env)
                 url = "antigravity-ide://anthropic.claude-code/open?session=sess-1&windowId=1"
-                if direct:
+                if direct:                              # started detached: it may still be starting
+                    self.assertTrue(self.until(lambda: any(c["name"] == "antigravity-ide" for c in self.notified())))
                     opened, = [c for c in self.notified() if c["name"] == "antigravity-ide"]
                     self.assertEqual(opened["argv"], ["--no-sandbox", "--open-url", url])
                     self.assertEqual(opened["token"], "tok-1")
@@ -608,6 +610,73 @@ class TestTurnAlert(unittest.TestCase):
             ta.deliver(alert, e, delay=0)
         opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
         self.assertTrue(opened["argv"][0].endswith("&windowId=3"))
+
+    def test_linux_editor_updated_while_it_runs_is_still_recognised(self):
+        # /proc/<pid>/exe of a replaced executable reads "<path> (deleted)" after an apt upgrade.
+        env = self.linux(exe="/usr/share/cursor/grokbuild (deleted)", window="4")
+        self.record(age=90)
+        self.run_hook(self.stop(), env=env)
+        opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+        self.assertEqual(opened["argv"], ["cursor://anthropic.claude-code/open?session=sess-1&windowId=4"])
+
+    def test_linux_editor_started_for_a_click_is_not_waited_for(self):
+        # When the editor was closed, the started process is the editor itself and never exits.
+        exe = os.path.join(self.tmp, "snap", "antigravity-ide")
+        os.makedirs(os.path.dirname(exe), exist_ok=True)
+        pidfile = os.path.join(self.tmp, "editor.pid")
+        self.fake(exe, "#!/bin/sh\necho $$ > %s\nexec %s 30\n" % (pidfile, shutil.which("sleep")))
+        self.fake(os.path.join(self.fakebin, "xdg-mime"), "#!/bin/sh\necho antigravity-ide.desktop\n")
+        apps = os.path.join(self.home, ".local", "share", "applications")
+        os.makedirs(apps, exist_ok=True)
+        with open(os.path.join(apps, "antigravity-ide.desktop"), "w") as f:
+            f.write("[Desktop Entry]\nExec=antigravity-ide %F\n")
+        e = dict(self.env, PATH=self.fakebin)
+        t = time.monotonic()
+        self.assertTrue(ta.open_url("antigravity-ide://anthropic.claude-code/open?session=s", None, e, exe))
+        self.assertLess(time.monotonic() - t, 3)
+        self.assertTrue(self.until(lambda: os.path.exists(pidfile) and os.path.getsize(pidfile)))
+        with open(pidfile) as f:
+            os.kill(int(f.read()), signal.SIGKILL)   # the "editor" was started on its own and still runs
+
+    def test_a_second_signal_or_one_after_the_click_does_not_lose_the_click(self):
+        import signal as sig
+        from unittest import mock
+        env = self.linux()
+        e = dict(self.env)
+        e.update(env)
+        self.record(age=90)
+        alert = ta.decide("Stop", self.stop(), e)
+        real_forget = ta.forget_shown
+
+        def forget(*a):                         # a newer alert signals us just after the click
+            os.kill(os.getpid(), sig.SIGUSR1)
+            os.kill(os.getpid(), sig.SIGUSR1)
+            return real_forget(*a)
+        old = [sig.getsignal(s) for s in (sig.SIGUSR1, sig.SIGTERM)]
+        self.addCleanup(lambda: [sig.signal(s, h) for s, h in zip((sig.SIGUSR1, sig.SIGTERM), old)])
+        with mock.patch.object(ta, "forget_shown", side_effect=forget):
+            self.assertEqual(ta.deliver_dbus(alert, e), ["dbus"])
+        opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+        self.assertIn("session=sess-1", opened["argv"][0])
+
+    def test_a_click_on_a_notification_without_a_link_opens_nothing(self):
+        from unittest import mock
+        env = self.linux()
+        e = dict(self.env)
+        e.update(env)
+        alert = {"sid": "sess-1", "title": "Claude finished", "body": "b", "url": None, "kind": "finished"}
+        with mock.patch.object(ta, "wait_click", side_effect=lambda bus, nid, limit: (bus.close(), (True, "tok"))[1]), \
+                mock.patch.object(ta, "open_url") as opened:
+            self.assertEqual(ta.deliver_dbus(alert, e), ["dbus"])
+        opened.assert_not_called()
+
+    def test_next_prompt_during_the_delay_drops_the_alert(self):
+        self.record(age=90)
+        e = dict(self.env)
+        alert = ta.decide("Stop", self.stop(), e)
+        self.record(age=0)                      # UserPromptSubmit arrives before delivery
+        self.assertEqual(ta.deliver(alert, e, delay=0), [])
+        self.assertEqual(self.notified(), [])
 
     def test_an_alert_dropped_because_you_are_looking_does_not_suppress_the_next_one(self):
         from unittest import mock
@@ -789,6 +858,17 @@ class TestTurnAlert(unittest.TestCase):
         self.assertFalse(ta.stop_waiter(os.getpid(), {}))
         self.assertFalse(ta.stop_waiter(999999999, {}))
         self.assertIsNone(other.poll())
+        # A poster of another installed version (the plugin path holds the version) still gets it.
+        old = os.path.join(self.tmp, "0.4.9", "hooks", "turn_alert.py")
+        os.makedirs(os.path.dirname(old))
+        with open(old, "w") as f:
+            f.write("import signal, time\nsignal.signal(signal.SIGUSR1, lambda *a: exit(7))\ntime.sleep(30)\n")
+        poster = subprocess.Popen([sys.executable, old, "--deliver"])
+        self.addCleanup(poster.wait)
+        self.addCleanup(poster.kill)
+        time.sleep(0.3)
+        self.assertTrue(ta.stop_waiter(poster.pid, {}))
+        self.assertEqual(poster.wait(5), 7)
         turns = os.path.join(self.state, "turns")
         os.makedirs(turns, exist_ok=True)
         for bad in ("dbus:7;rm", "dbus:", "dbus:../x", "dbus:-1", "dbus:1"):

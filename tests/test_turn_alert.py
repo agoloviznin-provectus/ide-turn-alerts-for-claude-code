@@ -511,8 +511,8 @@ class TestTurnAlert(unittest.TestCase):
         opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
         self.assertEqual(opened["argv"], ["vscode-insiders://anthropic.claude-code/open?session=sess-1&windowId=2"])
         self.assertEqual(opened["token"], "tok-1")              # lets the editor take the focus on Wayland
-        with open(os.path.join(self.state, "turns", "sess-1.shown")) as f:
-            self.assertRegex(f.read(), r"^dbus:\d+$")          # the pid of the process that posted it
+        # The poster is gone after the click, so it removed its record: its pid may be reused.
+        self.assertFalse(os.path.exists(os.path.join(self.state, "turns", "sess-1.shown")))
 
     def test_linux_editor_from_the_extension_host_executable(self):
         for exe, scheme in (("/usr/share/code/code", "vscode"), ("/opt/cursor/cursor", "cursor"),

@@ -870,11 +870,29 @@ def deliver_dbus(alert, env):
     except (OSError, ValueError, IndexError) as e:
         warn("D-Bus notification failed (%s)" % e)
         return None
-    record_shown(alert, "dbus:%d" % os.getpid(), env)        # this process waits, and closes it on request
-    clicked, token = wait_click(bus, nid, env_float(env, "IDE_TURN_ALERTS_WAIT_S", WAIT_S))
+    mine = "dbus:%d" % os.getpid()
+    record_shown(alert, mine, env)              # this process waits, and closes it on request
+    try:
+        clicked, token = wait_click(bus, nid, env_float(env, "IDE_TURN_ALERTS_WAIT_S", WAIT_S))
+    finally:
+        forget_shown(sid, root, mine)           # this pid can be reused once we exit
     if clicked:
         open_url(url, token, env)
     return ["dbus"]
+
+
+def forget_shown(sid, root, mine):
+    """Remove <sid>.shown if it still names this process, so a later pid with the same number is never signalled."""
+    if not sid or not root:
+        return
+    marker = os.path.join(root, "turns", sid + ".shown")
+    try:
+        with open(marker, encoding="utf-8") as f:
+            if f.read().strip() != mine:
+                return
+        os.unlink(marker)
+    except OSError:
+        pass
 
 
 def open_url(url, token, env):

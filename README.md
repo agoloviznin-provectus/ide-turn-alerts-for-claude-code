@@ -83,6 +83,8 @@ Linux:
 
 4. Reload the editor window (Command Palette → **Developer: Reload Window**) or start a new Claude session.
 
+**Linux (GNOME):** the same two steps work: install the plugin, then run `/ide-turn-alerts:setup`. It checks the desktop notification service, installs the small GNOME Shell extension that tells the hook whether an editor is in front, and posts a test notification. If it says to log out and back in (GNOME loads a new extension only at login), do that once. The macOS-only steps 3 and 4 do not apply.
+
 Without CCNotify, the hook uses `terminal-notifier` if it is installed (Homebrew), then `osascript`. With `osascript`, the banner appears, but a click opens Script Editor, not the session.
 
 ## Check that it works
@@ -101,7 +103,7 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 
 - **Services:** none. No network calls; nothing leaves your machine.
 - **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id). Linux: `xdotool` on X11 (the active window title); the editor and its window id come from `/proc`.
-- **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`. Linux: the hook talks to the desktop notification service (`org.freedesktop.Notifications`) over the session D-Bus itself, and runs `xdg-open` with the session link after a click; `notify-send` only when the session bus cannot be used. It runs no other command.
+- **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`. Linux: the hook talks to the desktop notification service (`org.freedesktop.Notifications`) over the session D-Bus itself, and runs `xdg-open` with the session link after a click; `notify-send` only when the session bus cannot be used. One exception: for the Antigravity IDE Snap, whose link handler cannot take a link (it would open an empty window), it runs that editor itself with `--no-sandbox --open-url <session link>`, as VS Code's own handler does. It runs no other command.
 - **Processes (Linux):** each notification has one small process that posted it and waits for the click, at most 4 hours (`IDE_TURN_ALERTS_WAIT_S`), about 17 MB of memory each. It exits when the notification is clicked or closed, or when the hook asks it to remove the notification (signal `SIGUSR1`, sent only to a process whose command line is this hook with `--deliver`). When the time is up it removes the notification and exits: GNOME lets only that process remove it, so a notification left behind could never be removed by the next prompt, and a click on it would open nothing.
 - **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or, if that cannot be created, `ide-turn-alerts-<user id>` in the system temp folder. The temp folder is used only if it is a real folder owned by you and closed to others (mode 0700); otherwise the hook stays silent. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
 - **Settings:** reads the `IDE_TURN_ALERTS_*` variables, `__CFBundleIdentifier`, and on Linux `DBUS_SESSION_BUS_ADDRESS`, `DISPLAY` and `WAYLAND_DISPLAY`. It changes no Claude Code, macOS or desktop setting.
@@ -161,7 +163,7 @@ On Linux, remove the state folder `~/.cache/ide-turn-alerts`, and the GNOME exte
 
 ## How it works
 
-`hooks/hooks.json` runs `hooks/turn_alert.py` on three Claude Code hook events: `UserPromptSubmit` (records the start time, removes the last banner), `Stop` (end of turn) and `Notification` (permission prompt or question). The script prints nothing, always exits 0 and returns in about 80 ms with about 20 MB of memory. A separate process waits 3 s, checks the app in front, finds the editor window id and posts the banner, then exits. Nothing keeps running in the background.
+`hooks/hooks.json` runs `hooks/turn_alert.py` on three Claude Code hook events: `UserPromptSubmit` (records the start time, removes the last banner), `Stop` (end of turn) and `Notification` (permission prompt or question). The script prints nothing, always exits 0 and returns in about 80 ms with about 20 MB of memory. A separate process waits 3 s, checks the app in front, finds the editor window id and posts the banner, then exits. On macOS nothing keeps running in the background. On Linux each banner keeps one small process alive, so it can close its own notification (GNOME lets only the poster do that), until you click, send the next prompt, or 4 hours pass (`IDE_TURN_ALERTS_WAIT_S`).
 
 The editor comes from `__CFBundleIdentifier`, which macOS gives each app and its child processes. On Linux, the hook reads `/proc` of its parent processes up to the extension host: its executable names the editor (`code`, `code-insiders`, `cursor`, `antigravity`), and its open log files under `…/window<n>/exthost/` name the window. The click uses the Claude Code extension link in that editor's URL scheme, for example `vscode://anthropic.claude-code/open?session=<id>&windowId=<n>` or `antigravity-ide://…`. Without `windowId`, the editor sends the link to its last active window, which may be another project.
 

@@ -10,6 +10,8 @@ Why this order: a market check on 5 Dec 2026 (sources at the end). Where people 
 2. **macOS check of the 0.5.0 branch.** Steps are in PR #6. Done when: unit tests pass on a Mac and one live `Claude finished` with a click works.
 3. **Antigravity scheme on macOS.** The macOS code and CCNotify allow `antigravity-ide://`; Linux shows that Antigravity can also use `antigravity://`. Done when: checked on a Mac which scheme the current Antigravity registers, and CCNotify's `allowedSchemes` and `EDITORS` match it.
 
+4. **Review findings in 0.5.0 code. Done 5 Dec 2026** (see the outcome at the end of review-handover.md). Two possible bugs (dedupe is recorded before the "are you looking" check; a possible race around `SIGUSR1` in `deliver_dbus`) and a few README and test fixes, in [review-handover.md](review-handover.md). Done when: each point there is fixed or marked as not a problem.
+
 ## Next
 
 ### 1. Windows: the VS Code panel and terminals

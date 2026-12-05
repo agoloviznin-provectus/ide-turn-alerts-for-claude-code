@@ -420,7 +420,8 @@ class TestTurnAlert(unittest.TestCase):
         notes = self.wait_for(1)
         self.assertEqual(len(notes), 1)
         self.assertIn("tests pass", notes[0]["argv"][notes[0]["argv"].index("--body") + 1])
-        src = open(HOOK, encoding="utf-8").read()
+        with open(HOOK, encoding="utf-8") as f:
+            src = f.read()
         self.assertNotIn('"--deliver", json.dumps', src)
 
     def wait_for(self, count):
@@ -608,6 +609,29 @@ class TestTurnAlert(unittest.TestCase):
         opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
         self.assertTrue(opened["argv"][0].endswith("&windowId=3"))
 
+    def test_an_alert_dropped_because_you_are_looking_does_not_suppress_the_next_one(self):
+        from unittest import mock
+        e = dict(self.env)
+        e["IDE_TURN_ALERTS_DELAY_S"] = "0"
+        data = self.data("Notification", sid="sess-1", notification_type="permission_prompt", message="ok?")
+        first = ta.decide("Notification", data, e)
+        with mock.patch.object(ta, "present", return_value=True):      # you are looking: nothing is shown
+            self.assertEqual(ta.deliver(first, e, delay=0), [])
+        second = ta.decide("Notification", data, e)                      # inside the 5 s dedupe window
+        self.assertIsNotNone(second)
+        self.assertIsNone(ta.decide("Notification", data, e))            # but two quick events still give one
+
+    def test_a_signal_between_the_post_and_the_wait_still_closes_the_notification(self):
+        from unittest import mock
+        env = self.linux()
+        e = dict(self.env)
+        e.update(env)
+        self.record(age=90)
+        alert = ta.decide("Stop", self.stop(), e)
+        with mock.patch.object(ta, "record_shown", side_effect=ta.CloseRequested):
+            self.assertEqual(ta.deliver_dbus(alert, e), ["dbus"])
+        self.assertEqual(len(self.bus.closed), 1)                        # the poster closed it itself
+
     def test_linux_no_click_opens_nothing(self):
         for after in ("close", ""):
             with self.subTest(after=after):
@@ -759,6 +783,7 @@ class TestTurnAlert(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "needs /proc")
     def test_only_a_waiting_poster_of_this_hook_gets_the_signal(self):
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "--deliver"])
+        self.addCleanup(other.wait)             # cleanups run last-in first-out: kill, then wait
         self.addCleanup(other.kill)
         self.assertFalse(ta.stop_waiter(other.pid, {}))           # not this hook: a reused pid is left alone
         self.assertFalse(ta.stop_waiter(os.getpid(), {}))
@@ -799,7 +824,8 @@ class TestTurnAlert(unittest.TestCase):
         rec = os.path.join(self.fakebin, "recorder")
         self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "IDE_TURN_ALERTS_NOTIFY_CMD": rec})
         self.assertEqual(self.notified(), [])
-        self.assertNotIn("NOTIFY_CMD", open(HOOK, encoding="utf-8").read())
+        with open(HOOK, encoding="utf-8") as f:
+            self.assertNotIn("NOTIFY_CMD", f.read())
 
     def test_plain_terminal_posts_banner_without_url(self):
         self.record(age=90)

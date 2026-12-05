@@ -636,6 +636,17 @@ def _close_requested(signum, frame):
     raise CloseRequested()
 
 
+def close_notification(bus, nid):
+    """Close notification nid on the connection that posted it (GNOME allows no other)."""
+    try:
+        for sig in (signal.SIGUSR1, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_IGN)
+        bus.sock.settimeout(CMD_TIMEOUT_S)
+        bus.call(NOTIFY_DEST, NOTIFY_PATH, NOTIFY_DEST, "CloseNotification", "u", [nid])
+    except (OSError, ValueError, IndexError):
+        pass
+
+
 def wait_click(bus, nid, limit_s):
     """Wait until notification nid is clicked, closed, or the time is up. Returns (clicked, activation token).
     The token (GNOME sends it just before the click) lets the opened editor take the focus on Wayland.
@@ -659,13 +670,7 @@ def wait_click(bus, nid, limit_s):
             elif member == "NotificationClosed":
                 return False, None
     except (CloseRequested, socket.timeout):    # asked to remove it, or the time is up
-        try:
-            for sig in (signal.SIGUSR1, signal.SIGTERM):
-                signal.signal(sig, signal.SIG_IGN)
-            bus.sock.settimeout(CMD_TIMEOUT_S)
-            bus.call(NOTIFY_DEST, NOTIFY_PATH, NOTIFY_DEST, "CloseNotification", "u", [nid])
-        except (OSError, ValueError, IndexError):
-            pass
+        close_notification(bus, nid)
         return False, None
     except (OSError, ValueError, IndexError):  # timeout, the bus went away, or a message we cannot read
         return False, None
@@ -825,6 +830,7 @@ def decide(event, data, env, now=None):
         return None
     if rec.get("last_kind") == kind and now - float(rec.get("last_at") or 0) < DEDUPE_S:
         return None
+    prev = {"kind": rec.get("last_kind"), "at": rec.get("last_at")}
     rec.update({"last_kind": kind, "last_at": now, "cwd": cwd})
     write_rec(rec_path, rec)
     ed = editor(env, os.getppid()) if sf in VSCODE_SURFACES else None
@@ -839,7 +845,8 @@ def decide(event, data, env, now=None):
     text = folder + ": " + body if body_on else folder
     return {"kind": kind, "title": title, "body": text, "sid": sid,
             "group": "turn-" + sid, "folder": cwd, "url": url, "surface": sf, "force": force,
-            "editor": ed, "ppid": os.getppid() if url else None, "window": window, "exe": exe}
+            "editor": ed, "ppid": os.getppid() if url else None, "window": window, "exe": exe,
+            "at": now, "prev": prev}
 
 
 def clear(turns, sid, env):
@@ -873,6 +880,7 @@ def deliver(alert, env, delay=None):
     platform = platform_of(env)
     apps = (alert["editor"],) if alert.get("editor") else None
     if not alert.get("force") and present(env, alert["surface"], platform, apps) is True:
+        undo_dedupe(alert, env)                 # nothing was shown, so the next alert of this kind may be
         return []
     if alert.get("url") and alert.get("ppid"):
         wid = alert.get("window") or vscode_window_id(alert["ppid"], env)
@@ -889,6 +897,26 @@ def deliver(alert, env, delay=None):
     if shown:
         record_shown(alert, shown, env)
     return done
+
+
+def undo_dedupe(alert, env):
+    """decide() counted this alert as shown; it was dropped, so give the previous values back, unless a
+    newer alert has already replaced them."""
+    sid = safe_id(alert.get("sid"))
+    root = state_root(env)
+    prev = alert.get("prev")
+    if not sid or not root or not isinstance(prev, dict):
+        return
+    path = os.path.join(root, "turns", sid + ".json")
+    rec = read_rec(path)
+    if rec.get("last_at") != alert.get("at"):
+        return
+    for key, old in (("last_kind", prev.get("kind")), ("last_at", prev.get("at"))):
+        if old is None:
+            rec.pop(key, None)
+        else:
+            rec[key] = old
+    write_rec(path, rec)
 
 
 def record_shown(alert, shown, env):
@@ -924,9 +952,13 @@ def deliver_dbus(alert, env):
         warn("D-Bus notification failed (%s)" % e)
         return None
     mine = "dbus:%d" % os.getpid()
-    record_shown(alert, mine, env)              # this process waits, and closes it on request
     try:
+        record_shown(alert, mine, env)          # this process waits, and closes it on request
         clicked, token = wait_click(bus, nid, env_float(env, "IDE_TURN_ALERTS_WAIT_S", WAIT_S))
+    except CloseRequested:                      # the signal came after the post, before wait_click began
+        close_notification(bus, nid)
+        bus.close()
+        clicked, token = False, None
     finally:
         forget_shown(sid, root, mine)           # this pid can be reused once we exit
     if clicked:

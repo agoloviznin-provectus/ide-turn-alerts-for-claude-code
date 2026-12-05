@@ -15,7 +15,7 @@ Status: **0.4.0, beta.**
 | Cursor (the app is now named Grok Build, 3.32.25), Claude Code extension panel | Tested live (banner, click opens the session in Cursor) |
 | Claude Code in the editor's terminal or in Terminal.app | Banner; a click opens the project folder, not the session |
 | iTerm2, Ghostty, Kitty, the Claude desktop app, Orca | No banner: they alert on their own |
-| VS Code Insiders, Claude Code extension panel, Ubuntu 26.04, GNOME 50 (Wayland) | Tested live from the panel: `Claude finished` after a long turn, `Claude needs you` on a question (stays on screen), no notification for a short turn, click (opens the same session tab), `/ide-turn-alerts:setup`. The window came to the front after a click by hand, not after a click sent by a test tool. The next prompt removes the notification, and `Claude needs you` is replaced by `Claude finished` at the end of the turn (checked live from the panel). X11, Cursor and Antigravity on Linux: unit tests only |
+| VS Code Insiders, Claude Code extension panel, Ubuntu 26.04, GNOME 50 (Wayland) | Tested live from the panel: `Claude finished` after a long turn, `Claude needs you` on a question (stays on screen), no notification for a short turn, click (opens the same session tab), `/ide-turn-alerts:setup`. A click by hand brings the window to the front (a click sent by a test tool does not). The next prompt removes the notification, and `Claude needs you` is replaced by `Claude finished` at the end of the turn (checked live from the panel). X11, Cursor and Antigravity on Linux: unit tests only |
 | Windows | Not supported yet |
 
 ## Planned

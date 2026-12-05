@@ -20,8 +20,11 @@ Status: **0.5.0, beta.**
 
 ## Planned
 
+The full list, with the reasons for its order: [docs/backlog.md](docs/backlog.md).
+
 - **Windows:** banners and a click that opens the session. Plan: [docs/windows-spec.md](docs/windows-spec.md).
 - **Linux:** other desktops (KDE, Xfce), and a check for "are you looking" on Wayland desktops other than GNOME. Spec: [docs/linux-spec.md](docs/linux-spec.md).
+- **JetBrains IDEs and WSL:** next after Windows (see the backlog).
 - **Other editors or environments:** on request. Please open an issue with the editor, its version and your OS.
 - **Progress and ETA for long tasks:** later, as part of this plugin.
 

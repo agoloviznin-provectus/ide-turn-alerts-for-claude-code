@@ -4,9 +4,9 @@ Formerly `turn-alerts`. A Claude Code plugin that shows a desktop notification (
 
 It is for the Claude Code extension panel in VS Code, Cursor (now Grok Build) and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
-Status: **0.4.0, beta.**
+Status: **0.5.0, beta.**
 
-**Updating to 0.4.0:** the banner app CCNotify changed (1.4: a click opens only editor session links). Run `/ide-turn-alerts:setup` once after the update.
+**Updating to 0.5.0:** Linux support is new. On Linux, run `/ide-turn-alerts:setup` once, then log out and back in if it says so (GNOME extension). macOS: nothing to do. From 0.3 or older on macOS, run `/ide-turn-alerts:setup` once (CCNotify 1.4).
 
 | Where | State |
 | --- | --- |
@@ -90,7 +90,7 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 - **Services:** none. No network calls; nothing leaves your machine.
 - **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id). Linux: `xdotool` on X11 (the active window title); the editor and its window id come from `/proc`.
 - **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`. Linux: the hook talks to the desktop notification service (`org.freedesktop.Notifications`) over the session D-Bus itself, and runs `xdg-open` with the session link after a click; `notify-send` only when the session bus cannot be used. It runs no other command.
-- **Processes (Linux):** each notification has one small process that posted it and waits for the click, at most 10 minutes (`IDE_TURN_ALERTS_WAIT_S`). It exits when the notification is clicked or closed, or when the hook asks it to remove the notification (signal `SIGUSR1`, sent only to a process whose command line is this hook with `--deliver`). After the time limit the notification stays in the list, but a click no longer opens the session and the next prompt no longer removes it.
+- **Processes (Linux):** each notification has one small process that posted it and waits for the click, at most 4 hours (`IDE_TURN_ALERTS_WAIT_S`), about 17 MB of memory each. It exits when the notification is clicked or closed, or when the hook asks it to remove the notification (signal `SIGUSR1`, sent only to a process whose command line is this hook with `--deliver`). When the time is up it removes the notification and exits: GNOME lets only that process remove it, so a notification left behind could never be removed by the next prompt, and a click on it would open nothing.
 - **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or, if that cannot be created, `ide-turn-alerts-<user id>` in the system temp folder. The temp folder is used only if it is a real folder owned by you and closed to others (mode 0700); otherwise the hook stays silent. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
 - **Settings:** reads the `IDE_TURN_ALERTS_*` variables, `__CFBundleIdentifier`, and on Linux `DBUS_SESSION_BUS_ADDRESS`, `DISPLAY` and `WAYLAND_DISPLAY`. It changes no Claude Code, macOS or desktop setting.
 - **GNOME extension (Linux, Wayland):** the hook calls `FrontEditor` on `org.gnome.Shell` at `/org/gnome/Shell/Extensions/IdeTurnAlerts`. The extension (`linux/gnome-extension`, about 60 lines) answers only `code`, `code-insiders`, `cursor`, `antigravity`, or nothing for any other app and for a locked screen. It never gives other apps or window titles, so no program can use it to watch your windows.
@@ -124,7 +124,7 @@ On Linux, `/ide-turn-alerts:setup` runs `linux/setup.sh` instead: it checks `pyt
 | `IDE_TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
 | `IDE_TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
 | `IDE_TURN_ALERTS_STAY` | `all` | Linux: which notifications stay on screen until you click them or send the next prompt (`all`, `needs-you` or `off`). They use the critical level, which also shows in Do Not Disturb |
-| `IDE_TURN_ALERTS_WAIT_S` | `600` | Linux: how long a notification can still open the session with a click |
+| `IDE_TURN_ALERTS_WAIT_S` | `14400` (4 h) | Linux: how long a notification stays and can open the session with a click; then it is removed |
 
 Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it. GNOME has no such setting; use `IDE_TURN_ALERTS_STAY`. A notification that left the screen is still in the list under the clock, and a click there works the same.
 
@@ -145,7 +145,7 @@ On Linux, remove the state folder `~/.cache/ide-turn-alerts`, and the GNOME exte
 - **No banner at all.** Run `/ide-turn-alerts:setup`. Check that the turn took 30 s or more, that the editor was not in front 3 s after it ended, and that Focus or Do Not Disturb is off.
 - **The click opens a new empty chat or the wrong editor.** The hook could not find which editor or window holds the session. Please report it with the editor name and version.
 - **Two banners for one turn.** Another plugin or hook in your settings also posts a banner on `Stop`. Turn one of them off.
-- **Linux: the click opens nothing.** Run `/ide-turn-alerts:setup`; it shows which editors handle `vscode://` links. A notification older than 10 minutes no longer opens the session (`IDE_TURN_ALERTS_WAIT_S`).
+- **Linux: the click opens nothing.** Run `/ide-turn-alerts:setup`; it shows which editors handle `vscode://` links. A notification is removed after 4 hours (`IDE_TURN_ALERTS_WAIT_S`).
 
 ## How it works
 

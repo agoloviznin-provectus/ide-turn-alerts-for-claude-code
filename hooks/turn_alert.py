@@ -357,7 +357,7 @@ def vscode_window_id(pid, env, levels=4):
 
 NOTIFY_DEST = "org.freedesktop.Notifications"
 NOTIFY_PATH = "/org/freedesktop/Notifications"
-WAIT_S = 600.0              # default for IDE_TURN_ALERTS_WAIT_S: how long the poster waits for a click
+WAIT_S = 14400.0            # default for IDE_TURN_ALERTS_WAIT_S (4 h): how long the poster waits for a click
 
 
 def _pad(buf, n):
@@ -614,15 +614,15 @@ def _close_requested(signum, frame):
 def wait_click(bus, nid, limit_s):
     """Wait until notification nid is clicked, closed, or the time is up. Returns (clicked, activation token).
     The token (GNOME sends it just before the click) lets the opened editor take the focus on Wayland.
-    On SIGUSR1 or SIGTERM it closes the notification first: GNOME lets only the connection that posted a
-    notification close it, so the waiting process does it (see stop_waiter)."""
+    On SIGUSR1 or SIGTERM, and when the time is up, it closes the notification: GNOME lets only the
+    connection that posted a notification close it, so no one else could remove it later (see stop_waiter)."""
     deadline = time.monotonic() + limit_s        # monotonic, like the socket timeout: a suspend pauses both
     token = None
     try:
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
-                return False, None
+                raise CloseRequested()
             bus.sock.settimeout(left)
             member, body = bus.signal()
             if body.get("u") != nid:
@@ -633,7 +633,7 @@ def wait_click(bus, nid, limit_s):
                 return body.get("s") in ("default", "Open"), token
             elif member == "NotificationClosed":
                 return False, None
-    except CloseRequested:
+    except (CloseRequested, socket.timeout):    # asked to remove it, or the time is up
         try:
             for sig in (signal.SIGUSR1, signal.SIGTERM):
                 signal.signal(sig, signal.SIG_IGN)

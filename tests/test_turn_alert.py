@@ -585,9 +585,16 @@ class TestTurnAlert(unittest.TestCase):
         pid = self.start_waiter(env)
         self.run_hook(self.data("Notification", notification_type="permission_prompt",
                                 message="Claude needs your permission to use Bash"), env=env)
-        self.assertTrue(self.until(lambda: self.bus.closed == [7]), self.bus.calls)
+        self.assertTrue(self.until(lambda: self.bus.closed[:1] == [7]), self.bus.calls)   # the new one may follow
         self.assertTrue(self.until(lambda: not self.alive(pid)))
         self.assertEqual([n[3] for n in self.bus_calls("Notify")], ["Claude finished (2m)", "Claude needs you"])
+
+    def test_linux_poster_removes_its_notification_when_the_time_is_up(self):
+        env = self.linux(after="")                                # WAIT_S 0: the time is up at once
+        self.record(age=90)
+        self.run_hook(self.stop(), env=env)
+        self.assertEqual(self.bus.closed, [7])                   # nobody else could remove it later
+        self.assertFalse(os.path.exists(os.path.join(self.state, "turns", "sess-1.shown")))
 
     def test_a_foreign_connection_cannot_close_it(self):          # the GNOME rule the fake server follows
         env = self.linux(after="")

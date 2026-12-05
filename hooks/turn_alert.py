@@ -272,6 +272,9 @@ def linux_scheme(pid, env):
     return scheme if scheme in LINUX_SCHEMES else None
 
 
+DELETED = " (deleted)"                   # what /proc/<pid>/exe adds after the executable was replaced
+
+
 def _linux_host(pid, env, levels=4):
     """(editor key, window id, executable path) for linux_host and linux_scheme."""
     proc = env.get("IDE_TURN_ALERTS_PROC") or "/proc"              # IDE_TURN_ALERTS_PROC: test seam
@@ -286,6 +289,8 @@ def _linux_host(pid, env, levels=4):
         base = os.path.join(proc, str(pid))
         try:
             exe = os.readlink(os.path.join(base, "exe"))
+            if exe.endswith(DELETED):           # the editor was updated while it runs; the path holds the new one
+                exe = exe[:-len(DELETED)]
             ed = LINUX_EDITORS.get(os.path.basename(exe))
         except OSError:
             ed = exe = None
@@ -632,15 +637,20 @@ class CloseRequested(Exception):
     """SIGUSR1 or SIGTERM: the next prompt, the end of the turn or a newer notification wants this one closed."""
 
 
+def ignore_close():
+    for sig in (signal.SIGUSR1, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_IGN)
+
+
 def _close_requested(signum, frame):
+    ignore_close()                              # once: a second signal must not interrupt the clean-up
     raise CloseRequested()
 
 
 def close_notification(bus, nid):
     """Close notification nid on the connection that posted it (GNOME allows no other)."""
     try:
-        for sig in (signal.SIGUSR1, signal.SIGTERM):
-            signal.signal(sig, signal.SIG_IGN)
+        ignore_close()
         bus.sock.settimeout(CMD_TIMEOUT_S)
         bus.call(NOTIFY_DEST, NOTIFY_PATH, NOTIFY_DEST, "CloseNotification", "u", [nid])
     except (OSError, ValueError, IndexError):
@@ -680,11 +690,15 @@ def wait_click(bus, nid, limit_s):
 
 def stop_waiter(pid, env):
     """Ask the process that waits on a notification (pid from <sid>.shown) to close it and exit.
-    Only a process of this hook in --deliver mode gets the signal, so a reused pid is left alone."""
+    Only a process of this hook (any installed version: the plugin path holds the version) in --deliver
+    mode, of this user, gets the signal, so a reused pid is left alone."""
     try:
         with open("/proc/%d/cmdline" % pid, "rb") as f:
             args = f.read().split(b"\0")
-        if os.path.abspath(__file__).encode() not in args or b"--deliver" not in args:
+        me = os.path.basename(__file__).encode()
+        if not any(os.path.basename(a) == me for a in args) or b"--deliver" not in args:
+            return False
+        if hasattr(os, "getuid") and os.stat("/proc/%d" % pid).st_uid != os.getuid():
             return False
         os.kill(pid, signal.SIGUSR1)
         return True
@@ -744,6 +758,19 @@ def clear_job(shown, group, env):
         tn = tool("terminal-notifier", env)
         return [tn, "-remove", group] if tn else None
     return None                                 # osascript and notify-send banners cannot be removed
+
+
+def spawn_job(name, argv, extra, env):
+    """Start argv detached and do not wait: when the editor is not running, this process is the editor."""
+    full = dict(env)
+    full.update(extra)
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True, env=full)
+    except OSError as e:
+        warn("%s failed (%s)" % (name, e))
+        return False
+    return True
 
 
 def run_job(name, argv, extra, env):
@@ -877,6 +904,8 @@ def deliver(alert, env, delay=None):
     delay = env_float(env, "IDE_TURN_ALERTS_DELAY_S", DELAY_S) if delay is None else delay
     if delay > 0:
         time.sleep(delay)
+    if newer_prompt(alert, env):                # you sent the next prompt while we waited
+        return []
     platform = platform_of(env)
     apps = (alert["editor"],) if alert.get("editor") else None
     if not alert.get("force") and present(env, alert["surface"], platform, apps) is True:
@@ -897,6 +926,16 @@ def deliver(alert, env, delay=None):
     if shown:
         record_shown(alert, shown, env)
     return done
+
+
+def newer_prompt(alert, env):
+    """Did a prompt of this session start after the alert was decided?"""
+    sid = safe_id(alert.get("sid"))
+    root = state_root(env)
+    if not sid or not root or not isinstance(alert.get("at"), (int, float)):
+        return False
+    prompt_at = read_rec(os.path.join(root, "turns", sid + ".json")).get("prompt_at")
+    return isinstance(prompt_at, (int, float)) and prompt_at > alert["at"]
 
 
 def undo_dedupe(alert, env):
@@ -960,8 +999,9 @@ def deliver_dbus(alert, env):
         bus.close()
         clicked, token = False, None
     finally:
+        ignore_close()                          # from here on a signal must not lose the click
         forget_shown(sid, root, mine)           # this pid can be reused once we exit
-    if clicked:
+    if clicked and url:
         open_url(url, token, env, alert.get("exe"))
     return ["dbus"]
 
@@ -1019,7 +1059,7 @@ def open_url(url, token, env, exe=None):
         # Not the extension host's own variables (VSCODE_*, ELECTRON_*): with them the editor starts as a
         # second, separate instance instead of handing the link to the running one.
         clean = {k: v for k, v in env.items() if not k.startswith(("VSCODE_", "ELECTRON_"))}
-        return run_job("editor", [exe, "--no-sandbox", "--open-url", url], extra, clean)
+        return spawn_job("editor", [exe, "--no-sandbox", "--open-url", url], extra, clean)
     xdg = tool("xdg-open", env)
     if not xdg:
         warn("xdg-open is missing; cannot open the session")

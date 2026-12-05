@@ -1,21 +1,21 @@
-# macOS check of 0.5.0: handover for Claude Code
+# macOS check of 0.5.x: handover for Claude Code
 
-For Claude Code on the author's Mac. Read this file first. The goal is to confirm that macOS still works after the Linux work (PR #6, merged into main, version 0.5.0). Nothing is to be built; this is a check, plus fixes if something broke.
+For Claude Code on the author's Mac. Read this file first. The goal is to confirm that macOS still works after the Linux work (PR #6, merged into main as 0.5.0; 0.5.1 adds Linux review fixes). Nothing is to be built; this is a check, plus fixes if something broke.
 
 Written 5 Dec 2026.
 
 ## Why
 
-PR #6 changed shared code in `hooks/turn_alert.py`: the shortest alerting turn is now 10 s (was 30 s), alerts dropped because you are looking no longer suppress the next one (`undo_dedupe`), and the delivery step resolves the editor window earlier. The unit tests pass on Linux (65), but macOS delivery (the CCNotify banner app) was not run after these changes.
+PR #6 changed shared code in `hooks/turn_alert.py`: the shortest alerting turn is now 10 s (was 30 s), alerts dropped because you are looking no longer suppress the next one (`undo_dedupe`), the delivery step resolves the editor window earlier, and (0.5.1) an alert is dropped when the next prompt came within the 3 s delay. The unit tests pass on Linux (70 in 0.5.1), but macOS delivery (the CCNotify banner app) was not run after these changes.
 
-## Step 0: get 0.5.0
+## Step 0: get the latest 0.5.x
 
 ```text
 /plugin marketplace update ide-turn-alerts
 /plugin update ide-turn-alerts@ide-turn-alerts
 ```
 
-Restart Claude Code. Check `claude plugin list` shows 0.5.0. If the author works from a clone of the repo, `git pull` on `main` and run `python3 -m unittest discover -s tests` first (expect 65 tests, OK).
+Restart Claude Code. Check `claude plugin list` shows 0.5.1 or newer. If the author works from a clone of the repo, `git pull` on `main` and run `python3 -m unittest discover -s tests` first (expect 70 tests, OK).
 
 ## Step 1: setup
 

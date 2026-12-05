@@ -23,7 +23,8 @@ const EDITORS = {
     'code-insiders': ['code-insiders', 'code-insiders-url-handler', 'com.microsoft.vscodeinsiders',
         'com.microsoft.vscodeinsiders.urlhandler', 'code-insiders_code-insiders', 'com.visualstudio.code.insiders'],
     'cursor': ['cursor', 'cursor-url-handler', 'co.anysphere.cursor', 'cursor_cursor', 'grokbuild', 'grok-build'],
-    'antigravity': ['antigravity', 'antigravity-url-handler', 'com.google.antigravity', 'com.google.antigravity-ide'],
+    'antigravity': ['antigravity', 'antigravity-url-handler', 'com.google.antigravity', 'com.google.antigravity-ide',
+        'antigravity-ide', 'antigravity-ide-url-handler', 'antigravity-ide-snap_antigravity-ide'],
 };
 
 // "Code - Insiders" -> "code-insiders", "com.microsoft.VSCodeInsiders.desktop" -> "com.microsoft.vscodeinsiders"

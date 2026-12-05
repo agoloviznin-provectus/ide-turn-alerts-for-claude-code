@@ -524,7 +524,9 @@ class TestTurnAlert(unittest.TestCase):
     def test_linux_editor_from_the_extension_host_executable(self):
         for exe, scheme in (("/usr/share/code/code", "vscode"), ("/opt/cursor/cursor", "cursor"),
                             ("/usr/share/cursor/grokbuild", "cursor"),
-                            ("/usr/share/antigravity/antigravity", "antigravity-ide"), ("/usr/bin/other", "vscode")):
+                            ("/usr/share/antigravity/antigravity", "antigravity-ide"),
+                            ("/snap/antigravity-ide-snap/21/usr/share/antigravity-ide/antigravity-ide", "antigravity-ide"),
+                            ("/usr/bin/other", "vscode")):
             with self.subTest(exe=exe):
                 shutil.rmtree(os.path.join(self.tmp, "proc"), True)
                 if os.path.exists(self.fakelog):

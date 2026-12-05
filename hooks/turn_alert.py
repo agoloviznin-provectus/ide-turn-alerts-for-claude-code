@@ -75,7 +75,8 @@ LINUX_EDITORS = {
     "code-insiders": "com.microsoft.VSCodeInsiders",
     "cursor": "com.todesktop.230313mzl4w4u92",
     "grokbuild": "com.todesktop.230313mzl4w4u92",               # Cursor 3.x ("Grok Build"): /usr/share/cursor/grokbuild
-    "antigravity": "com.google.antigravity-ide",
+    "antigravity": "com.google.antigravity-ide",                 # Antigravity 1.x (.deb)
+    "antigravity-ide": "com.google.antigravity-ide",             # Antigravity IDE 2.x (Snap: .../usr/share/antigravity-ide/)
 }
 # Linux: the URL schemes a click may open. Each editor names its own in resources/app/product.json
 # (urlProtocol): Antigravity on Linux registers antigravity://, not antigravity-ide://.

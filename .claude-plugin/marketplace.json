@@ -6,7 +6,7 @@
     {
       "name": "ide-turn-alerts",
       "source": "./",
-      "description": "A macOS banner when Claude finishes a long turn or needs your answer; a click opens the right session."
+      "description": "A macOS or Linux notification when Claude finishes a long turn or needs your answer; a click opens the right session."
     }
   ]
 }

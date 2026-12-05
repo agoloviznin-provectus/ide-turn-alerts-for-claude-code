@@ -1,5 +1,6 @@
 #!/bin/bash
 # Checks what ide-turn-alerts needs on this Mac, builds and installs CCNotify, then posts a test banner.
+# On Linux it runs linux/setup.sh instead.
 # Run by the /ide-turn-alerts:setup command; safe to run again. Prints one line per check.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -7,7 +8,11 @@ CC="$HOME/Applications/CCNotify.app/Contents/MacOS/ccnotify"
 
 stop() { echo "NOT READY: $1"; exit 1; }
 
-[ "$(uname -s)" = "Darwin" ] || stop "ide-turn-alerts banners need macOS (on Linux they use notify-send, no setup needed)."
+case "$(uname -s)" in
+  Darwin) ;;
+  Linux) exec bash "$HERE/../linux/setup.sh" ;;
+  *) stop "ide-turn-alerts supports macOS and Linux only." ;;
+esac
 
 ver="$(sw_vers -productVersion)"
 if [ "${ver%%.*}" -lt 14 ]; then

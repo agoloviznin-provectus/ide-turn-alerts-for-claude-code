@@ -1,6 +1,6 @@
 # ide-turn-alerts for Claude Code
 
-Formerly `turn-alerts`. A Claude Code plugin that shows a macOS banner when Claude finishes a long turn or needs your answer. A click on the banner opens the session that sent it.
+Formerly `turn-alerts`. A Claude Code plugin that shows a desktop notification (macOS or Linux) when Claude finishes a long turn or needs your answer. A click on the banner opens the session that sent it.
 
 It is for the Claude Code extension panel in VS Code, Cursor (now Grok Build) and Antigravity, which has no alert of its own: if you work in another window while Claude runs, you do not see when it stops.
 
@@ -14,21 +14,28 @@ Status: **0.4.0, beta.**
 | Antigravity, Claude Code extension panel | Tested live (banner, click opens the session in Antigravity) |
 | Cursor (the app is now named Grok Build, 3.32.25), Claude Code extension panel | Tested live (banner, click opens the session in Cursor) |
 | Claude Code in the editor's terminal or in Terminal.app | Banner; a click opens the project folder, not the session |
-| iTerm2, Ghostty, Kitty, the Claude desktop app | No banner: they alert on their own |
-| Linux (`notify-send`) | Unit tests only |
+| iTerm2, Ghostty, Kitty, the Claude desktop app, Orca | No banner: they alert on their own |
+| VS Code Insiders, Claude Code extension panel, Ubuntu 26.04, GNOME 50 (Wayland) | Tested live from the panel: `Claude finished` after a long turn, `Claude needs you` on a question (stays on screen), no notification for a short turn, click (opens the same session tab), `/ide-turn-alerts:setup`. The window came to the front after a click by hand, not after a click sent by a test tool. Removal by the next prompt: checked live with the hook started by hand. X11, Cursor and Antigravity on Linux: unit tests only |
 | Windows | Not supported yet |
 
 ## Planned
 
 - **Windows:** banners and a click that opens the session. Plan: [docs/windows-spec.md](docs/windows-spec.md).
-- **Linux:** a click that opens the session, replace and remove, the right editor, a setup command. Plan: [docs/linux-spec.md](docs/linux-spec.md).
+- **Linux:** other desktops (KDE, Xfce) and a check for "are you looking" on Wayland. Spec: [docs/linux-spec.md](docs/linux-spec.md).
 - **Other editors or environments:** on request. Please open an issue with the editor, its version and your OS.
 - **Progress and ETA for long tasks:** later, as part of this plugin.
 
 ## Requirements
 
+macOS:
+
 - macOS 14 or newer.
 - Xcode Command Line Tools (`xcode-select --install`). They give `python3` (3.9 or newer, used by the hook) and `swiftc` (used to build the banner app). Without them, macOS asks to install the tools each time the hook runs.
+
+Linux:
+
+- A desktop session with a notification server (GNOME is tested), `python3` 3.9 or newer and `xdg-open` (`xdg-utils`). Nothing is built or installed.
+- Optional, X11 only: `xdotool`, so that no notification shows while the editor is in front.
 
 ## What you get
 
@@ -37,7 +44,7 @@ Status: **0.4.0, beta.**
 | A turn ends after 30 s or more | `Claude finished (2m)` and the project folder | Opens that session in the editor window that holds it |
 | Claude asks for a permission or asks you a question | `Claude needs you` and the project folder | The same |
 
-- No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is the editor that runs the session, nothing is shown.
+- No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is the editor that runs the session, nothing is shown. On Linux with Wayland this cannot be told, so the notification is always shown.
 - One banner per session: a new one replaces the old one. Your next prompt in that session, or the end of the next turn, removes it.
 - No banner in subagents and in headless runs (`claude -p`).
 - The hook reads no transcript and sends nothing off your machine.
@@ -74,17 +81,18 @@ Send Claude a task that takes more than 30 s, then switch to another app at once
 
 By default the banner shows only `Claude finished (2m)` or `Claude needs you` and the project folder name.
 
-With `IDE_TURN_ALERTS_BODY=on`, it also shows the first line (up to 120 characters) of Claude's reply or question. Anyone who sees your screen sees it, also in a screen share. Keep it off on client work. If you turn it on, in **System Settings › Notifications › Show previews**, choose **When Unlocked**.
+With `IDE_TURN_ALERTS_BODY=on`, it also shows the first line (up to 120 characters) of Claude's reply or question. Anyone who sees your screen sees it, also in a screen share. Keep it off on client work. If you turn it on, in **System Settings › Notifications › Show previews**, choose **When Unlocked**. On GNOME, turn off **Settings › Notifications › Lock Screen Notifications**.
 
 ## What it touches
 
 The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py` with your user rights. It uses:
 
 - **Services:** none. No network calls; nothing leaves your machine.
-- **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id).
-- **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`; `notify-send` on Linux. It runs no other command.
+- **Commands (read only):** `lsappinfo` (the app in front), `ps` and `lsof` (the editor window id). Linux: `xdotool` on X11 (the active window title); the editor and its window id come from `/proc`.
+- **Commands (banners):** `~/Applications/CCNotify.app` (post and remove), else `terminal-notifier`, else `osascript`. Linux: the hook talks to the desktop notification service (`org.freedesktop.Notifications`) over the session D-Bus itself, and runs `xdg-open` with the session link after a click; `notify-send` only when the session bus cannot be used. It runs no other command.
+- **Processes (Linux):** each notification has one small process that posted it and waits for the click, at most 10 minutes (`IDE_TURN_ALERTS_WAIT_S`). It exits when the notification is clicked or closed, or when the hook asks it to remove the notification (signal `SIGUSR1`, sent only to a process whose command line is this hook with `--deliver`). After the time limit the notification stays in the list, but a click no longer opens the session and the next prompt no longer removes it.
 - **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or, if that cannot be created, `ide-turn-alerts-<user id>` in the system temp folder. The temp folder is used only if it is a real folder owned by you and closed to others (mode 0700); otherwise the hook stays silent. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
-- **Settings:** reads the `IDE_TURN_ALERTS_*` variables and `__CFBundleIdentifier`. It changes no Claude Code or macOS setting.
+- **Settings:** reads the `IDE_TURN_ALERTS_*` variables, `__CFBundleIdentifier`, and on Linux `DBUS_SESSION_BUS_ADDRESS`, `DISPLAY` and `WAYLAND_DISPLAY`. It changes no Claude Code, macOS or desktop setting.
 
 `/ide-turn-alerts:setup` (`ccnotify/setup.sh` and `ccnotify/build.sh`) runs only when you call it. It:
 
@@ -94,6 +102,8 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 - posts one test banner; macOS then asks for the notification permission. If notifications are not allowed, it opens **System Settings › Notifications**.
 
 It downloads nothing and adds no login item or background service.
+
+On Linux, `/ide-turn-alerts:setup` runs `linux/setup.sh` instead: it checks `python3`, the session bus (by posting one test notification), `xdg-open` and the `x-scheme-handler` of each editor (`xdg-mime query default`), and on X11 `xdotool`. It builds and installs nothing.
 
 ## Turn it off or tune it
 
@@ -112,8 +122,10 @@ It downloads nothing and adds no login item or background service.
 | `IDE_TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
 | `IDE_TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
 | `IDE_TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
+| `IDE_TURN_ALERTS_STAY` | `needs-you` | Linux: which notifications stay on screen until you click them (`needs-you`, `all` or `off`). They use the critical level, which also shows in Do Not Disturb |
+| `IDE_TURN_ALERTS_WAIT_S` | `600` | Linux: how long a notification can still open the session with a click |
 
-Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it.
+Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it. GNOME has no such setting; use `IDE_TURN_ALERTS_STAY`. A notification that left the screen is still in the list under the clock, and a click there works the same.
 
 ## Update or remove
 
@@ -130,14 +142,17 @@ Removing the plugin leaves the banner app and its files. To remove them too:
 - **No banner at all.** Run `/ide-turn-alerts:setup`. Check that the turn took 30 s or more, that the editor was not in front 3 s after it ended, and that Focus or Do Not Disturb is off.
 - **The click opens a new empty chat or the wrong editor.** The hook could not find which editor or window holds the session. Please report it with the editor name and version.
 - **Two banners for one turn.** Another plugin or hook in your settings also posts a banner on `Stop`. Turn one of them off.
+- **Linux: the click opens nothing.** Run `/ide-turn-alerts:setup`; it shows which editors handle `vscode://` links. A notification older than 10 minutes no longer opens the session (`IDE_TURN_ALERTS_WAIT_S`).
 
 ## How it works
 
 `hooks/hooks.json` runs `hooks/turn_alert.py` on three Claude Code hook events: `UserPromptSubmit` (records the start time, removes the last banner), `Stop` (end of turn) and `Notification` (permission prompt or question). The script prints nothing, always exits 0 and returns in about 80 ms with about 20 MB of memory. A separate process waits 3 s, checks the app in front, finds the editor window id and posts the banner, then exits. Nothing keeps running in the background.
 
-The editor comes from `__CFBundleIdentifier`, which macOS gives each app and its child processes. The click uses the Claude Code extension link in that editor's URL scheme, for example `vscode://anthropic.claude-code/open?session=<id>&windowId=<n>` or `antigravity-ide://…`. Without `windowId`, the editor sends the link to its last active window, which may be another project.
+The editor comes from `__CFBundleIdentifier`, which macOS gives each app and its child processes. On Linux, the hook reads `/proc` of its parent processes up to the extension host: its executable names the editor (`code`, `code-insiders`, `cursor`, `antigravity`), and its open log files under `…/window<n>/exthost/` name the window. The click uses the Claude Code extension link in that editor's URL scheme, for example `vscode://anthropic.claude-code/open?session=<id>&windowId=<n>` or `antigravity-ide://…`. Without `windowId`, the editor sends the link to its last active window, which may be another project.
 
 Permissions: macOS asks only for notifications, for Claude Code Notify. The hook needs no Accessibility, Full Disk Access or screen recording permission. Claude Code runs plugin hooks with your user rights and without permission prompts, so read `hooks/turn_alert.py` before you install.
+
+Linux: GNOME sends the click only to the D-Bus connection that posted the notification, and lets only that connection remove it. So the separate process stays connected: it opens the link with `xdg-open` and the click's activation token, which lets the editor come to the front, or, when the next prompt or a new notification asks for it, removes the notification itself. `notify-send` cannot do this on Ubuntu: its AppArmor profile lets it only post.
 
 Python 3.9+ standard library only.
 

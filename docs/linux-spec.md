@@ -1,6 +1,6 @@
 # Linux support: spec
 
-Status: draft, 4 Dec 2026. Not started. Build it on a Linux desktop with Claude Code, so each step can be checked live.
+Status: built on branch `feat/linux-support`, 5 Dec 2026. See "Changes from the draft" at the end for what the live checks changed.
 
 ## Goal
 
@@ -80,3 +80,16 @@ The URL is opened only for the schemes in `EDITORS`, the same rule as CCNotify o
 - Who tests on Linux, and on which distribution and desktop?
 - Is a click on the banner body enough, or is an "Open" button needed on servers that do not support the default action?
 - Is Wayland "are you looking" worth a desktop-specific way later (for example a GNOME Shell D-Bus call), or is "always show" acceptable?
+
+## Changes from the draft (5 Dec 2026, checked live on Ubuntu 26.04, GNOME 50, Wayland only)
+
+- **No `notify-send` for the click.** Ubuntu's AppArmor profile for `notify-send` lets it call only `Notify` and `GetServerInformation`: it reports "Actions are not supported", and `notify-send --wait` never returns and cannot be killed by the user (signals are denied too).
+- **No `gdbus` either.** GNOME 50 sends `ActionInvoked`, `ActivationToken` and `NotificationClosed` to the connection that posted the notification. `gdbus call` disconnects at once, and `gdbus monitor` filters by the owner's unique name, so neither sees the click.
+- **Instead:** a minimal D-Bus client in `hooks/turn_alert.py` (standard library, `socket`): it posts with `Notify` (action `default`), waits on the same connection for at most `IDE_TURN_ALERTS_WAIT_S` (600 s), and on a click runs `xdg-open <link>` with `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` set to the click's token. With the token, VS Code Insiders (XWayland) came to the front after a click by hand; after a click sent through Mutter's RemoteDesktop (a test tool), GNOME showed "… is ready" instead. Not resolved.
+- **Remove and replace:** GNOME accepts `CloseNotification` only from the connection that posted the notification; from any other connection it answers `InvalidArgs` (found live: a first version that closed from a new process removed nothing). So every notification has a waiting process, `<sid>.shown` holds `dbus:<its pid>`, and the next prompt, the end of a turn or a new notification for the session sends it `SIGUSR1`, only after `/proc/<pid>/cmdline` shows this hook with `--deliver`. The waiter closes its own notification and exits. After the time limit nobody can remove it any more; it stays in the list.
+- **Editor and window:** from `/proc/<pid>/exe` and `/proc/<pid>/fd` of the hook's ancestors (checked live: `/usr/share/code-insiders/code-insiders`, `…/Code - Insiders/logs/<start>/window1/exthost/…`). The deep link `vscode-insiders://anthropic.claude-code/open?session=<id>&windowId=1` focuses the open session tab; a session that is not open gets a new tab.
+- **Banner time:** a GNOME banner leaves the screen after a few seconds and stays in the list. `IDE_TURN_ALERTS_STAY` (`needs-you` by default, `all`, `off`) uses the critical level to keep it on screen.
+- **Orca** (`CLAUDE_CODE_ENTRYPOINT=orca`) alerts on its own, so the hook stays silent there.
+- **Setup:** `ccnotify/setup.sh` runs `linux/setup.sh` on Linux, so `commands/setup.md` keeps one allowed command.
+- X11 is not available in GNOME 50; the `xdotool` path is covered by unit tests only.
+- **Turn time:** a turn that waits for your answer to a question counts the waiting time, so `Claude finished` can follow your answer. A background task that wakes Claude starts a new turn (`UserPromptSubmit`).

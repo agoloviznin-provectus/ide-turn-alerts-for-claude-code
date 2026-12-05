@@ -6,7 +6,7 @@ Runs as a plugin hook: python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/turn_alert.py" <E
 Events:
   UserPromptSubmit  records when the turn started and removes this session's last banner.
   Stop              removes this session's last banner, then "Claude finished (<duration>)" after a turn of
-                    at least IDE_TURN_ALERTS_MIN_S seconds (30).
+                    at least IDE_TURN_ALERTS_MIN_S seconds (10).
   Notification      "Claude needs you" at once, for a permission prompt or a question.
 Reads the hook JSON on stdin, prints nothing, always exits 0.
 
@@ -45,7 +45,7 @@ NEEDS_YOU = frozenset(("permission_prompt", "agent_needs_input", "elicitation_di
 SID_RE = re.compile(r"[^A-Za-z0-9_-]")
 KEEP_S = 7 * 86400          # turn records older than this are pruned
 DEDUPE_S = 5.0              # the same kind of alert for one session within this window posts once
-MIN_S, DELAY_S = 30.0, 3.0  # defaults for IDE_TURN_ALERTS_MIN_S and IDE_TURN_ALERTS_DELAY_S
+MIN_S, DELAY_S = 10.0, 3.0  # defaults for IDE_TURN_ALERTS_MIN_S and IDE_TURN_ALERTS_DELAY_S
 BODY_MAX = 120
 CMD_TIMEOUT_S = 3
 NOTIFY_TIMEOUT_S = 10

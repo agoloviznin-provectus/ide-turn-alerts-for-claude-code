@@ -47,10 +47,11 @@ Done when: on GNOME a click focuses the terminal that runs the session; on KDE P
 - **Remote SSH and dev containers** (VS Code Remote, JetBrains Gateway): the notification has to reach the local machine, for example through a terminal escape sequence (`terminalSequence` in a hook) or the local side of the editor. Real need, but harder; Ghostty, kitty and iTerm2 over SSH already work.
 - **Progress and ETA for long tasks** (from the README "Planned" list).
 - Neovim, Emacs, Zed: niche, and Zed terminal threads already alert with `terminal_bell`.
+- **Phone push (an optional second channel).** Today everything stays on the workstation: the plugin posts only a desktop notification, nothing goes to a phone. Anthropic's Remote Control already sends official push for sessions started with it, and ntfy/Telegram hook projects exist, so this is not the first thing to build. If wanted: an opt-in `IDE_TURN_ALERTS_PHONE` setting that also sends `Claude finished` / `Claude needs you` to an ntfy topic (or a Telegram bot), only when you are away (no input for N minutes, or the screen is locked), so it does not ping the phone while you sit at the desk. Done when: with the setting on and the screen locked, a long turn and a question both reach the phone within seconds, and nothing is sent while you are at the machine. Check first: what Remote Control push already covers, so the plugin does not duplicate it.
 
 ## Not planned
 
-Hosts that already alert on their own, where the plugin stays silent: iTerm2, Ghostty, kitty, Warp, the Claude desktop app, Orca, cmux. Phone push: Anthropic's Remote Control sends official push notifications, and many ntfy/Telegram projects exist.
+Hosts that already alert on their own, where the plugin stays silent: iTerm2, Ghostty, kitty, Warp, the Claude desktop app, Orca, cmux.
 
 ## Sources (checked 5 Dec 2026)
 

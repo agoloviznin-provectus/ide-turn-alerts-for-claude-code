@@ -236,7 +236,7 @@ class TestTurnAlert(unittest.TestCase):
 
     # --- Stop
     def test_short_turn_is_silent(self):
-        self.record(age=10)
+        self.record(age=5)
         self.run_hook(self.stop())
         self.assertEqual(self.notified(), [])
 

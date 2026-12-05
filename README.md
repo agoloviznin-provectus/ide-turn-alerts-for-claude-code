@@ -44,7 +44,7 @@ Linux:
 
 | When | Banner | Click |
 | --- | --- | --- |
-| A turn ends after 30 s or more | `Claude finished (2m)` and the project folder | Opens that session in the editor window that holds it |
+| A turn ends after 10 s or more | `Claude finished (2m)` and the project folder | Opens that session in the editor window that holds it |
 | Claude asks for a permission or asks you a question | `Claude needs you` and the project folder | The same |
 
 - No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is the editor that runs the session, nothing is shown. On Linux with Wayland, GNOME tells no program which app is in front, so `/ide-turn-alerts:setup` installs a small GNOME Shell extension that tells the hook only whether an editor is in front (see below). Without it, and on other Wayland desktops, the notification is always shown.
@@ -86,7 +86,7 @@ Without CCNotify, the hook uses `terminal-notifier` if it is installed (Homebrew
 
 ## Check that it works
 
-Send Claude a task that takes more than 30 s, then switch to another app at once. When Claude finishes, a banner appears. Click it: the editor comes to the front with that session.
+Send Claude a task that takes more than 10 s, then switch to another app at once. When Claude finishes, a banner appears. Click it: the editor comes to the front with that session.
 
 ## Privacy
 
@@ -130,7 +130,7 @@ On Linux, `/ide-turn-alerts:setup` runs `linux/setup.sh` instead: it checks `pyt
 | --- | --- | --- |
 | `IDE_TURN_ALERTS` | on | `off` turns the hook off |
 | `IDE_TURN_ALERTS_BODY` | off | `on` adds the first line of the reply or question to the banner |
-| `IDE_TURN_ALERTS_MIN_S` | `30` | Shortest turn, in seconds, that gives a "Claude finished" banner |
+| `IDE_TURN_ALERTS_MIN_S` | `10` | Shortest turn, in seconds, that gives a "Claude finished" banner |
 | `IDE_TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
 | `IDE_TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
 | `IDE_TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
@@ -153,7 +153,7 @@ On Linux, remove the state folder `~/.cache/ide-turn-alerts`, and the GNOME exte
 
 ## Troubleshooting
 
-- **No banner at all.** Run `/ide-turn-alerts:setup`. Check that the turn took 30 s or more, that the editor was not in front 3 s after it ended, and that Focus or Do Not Disturb is off.
+- **No banner at all.** Run `/ide-turn-alerts:setup`. Check that the turn took 10 s or more, that the editor was not in front 3 s after it ended, and that Focus or Do Not Disturb is off.
 - **The click opens a new empty chat or the wrong editor.** The hook could not find which editor or window holds the session. Please report it with the editor name and version.
 - **Two banners for one turn.** Another plugin or hook in your settings also posts a banner on `Stop`. Turn one of them off.
 - **Linux: the click opens nothing.** Run `/ide-turn-alerts:setup`; it shows which editors handle `vscode://` links. A notification is removed after 4 hours (`IDE_TURN_ALERTS_WAIT_S`).

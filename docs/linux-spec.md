@@ -20,7 +20,7 @@ Missing: a click does nothing, a new banner does not replace the old one, the ne
 
 Checked live on Ubuntu 24.04 with GNOME, in a Wayland session and in an X11 session, with the VS Code panel. Cursor and Antigravity when they are installed on that machine.
 
-1. A turn of 30 s or more, with the editor not in front 3 s later: one notification, `Claude finished (<duration>)` and the folder name.
+1. A turn of 10 s or more, with the editor not in front 3 s later: one notification, `Claude finished (<duration>)` and the folder name.
 2. The editor that runs the session is in front: no notification (X11). On Wayland, where this cannot be told, the notification is shown, and the README says so.
 3. A click on the notification opens the editor with that session.
 4. A new notification for the same session replaces the old one. The next prompt in that session removes it.

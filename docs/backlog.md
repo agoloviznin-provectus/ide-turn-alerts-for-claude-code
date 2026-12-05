@@ -28,6 +28,8 @@ Why this order: a market check on 5 Dec 2026 (sources at the end). Where people 
 
 ## Next
 
+Handovers: [windows-handover.md](windows-handover.md) (Windows machine), [mac-open-items-handover.md](mac-open-items-handover.md) (what waits for the Mac).
+
 ### 1. Windows: the VS Code panel and terminals
 
 The largest group: Windows is the main work OS of about half of professional developers, WSL of about 17% (Stack Overflow 2025). Nothing alerts there today. Plan: [windows-spec.md](windows-spec.md), handover: [windows-handover.md](windows-handover.md). Extend the spec to plain Claude Code in Windows Terminal (banner; click focuses the terminal window if it can be done).

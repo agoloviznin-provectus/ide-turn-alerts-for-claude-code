@@ -588,6 +588,26 @@ class TestTurnAlert(unittest.TestCase):
                     opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
                     self.assertEqual(opened["argv"], [url])
 
+    def test_linux_window_and_executable_are_found_before_the_parent_exits(self):
+        # The hook's parent (a shell) is gone when the alert is delivered a few seconds later, so the
+        # alert must already carry the editor window and executable.
+        from unittest import mock
+        exe = "/snap/antigravity-ide-snap/21/usr/share/antigravity-ide/antigravity-ide"
+        env = self.linux(exe=exe, window="3")
+        self.record(age=90)
+        e = dict(self.env)
+        e.update(env)
+        with mock.patch.object(os, "getppid", return_value=os.getpid()):
+            alert = ta.decide("Stop", self.stop(), e)
+        self.assertEqual((alert["window"], alert["exe"]), ("3", exe))
+        shutil.rmtree(os.path.join(self.tmp, "proc"))              # the parent has exited
+        self.assertEqual(ta.vscode_window_id(alert["ppid"], e), None)
+        alert.update(delay=0)
+        with mock.patch.dict(os.environ, env):
+            ta.deliver(alert, e, delay=0)
+        opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+        self.assertTrue(opened["argv"][0].endswith("&windowId=3"))
+
     def test_linux_no_click_opens_nothing(self):
         for after in ("close", ""):
             with self.subTest(after=after):

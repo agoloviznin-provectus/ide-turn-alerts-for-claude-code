@@ -829,14 +829,17 @@ def decide(event, data, env, now=None):
     write_rec(rec_path, rec)
     ed = editor(env, os.getppid()) if sf in VSCODE_SURFACES else None
     scheme = EDITORS.get(ed or "", "vscode")
+    window = exe = None
     if ed and platform_of(env).startswith("linux"):
         scheme = linux_scheme(os.getppid(), env) or scheme
+        # Looked up now: the hook's parent is gone by the time the alert is delivered (a few seconds later).
+        _, window, exe = _linux_host(os.getppid(), env)
     url = scheme + "://anthropic.claude-code/open?session=" + sid if sf == "vscode-panel" else None
     body_on = (env.get("IDE_TURN_ALERTS_BODY") or "off").lower() in ("on", "1", "yes")   # off by default
     text = folder + ": " + body if body_on else folder
     return {"kind": kind, "title": title, "body": text, "sid": sid,
             "group": "turn-" + sid, "folder": cwd, "url": url, "surface": sf, "force": force,
-            "editor": ed, "ppid": os.getppid() if url else None}
+            "editor": ed, "ppid": os.getppid() if url else None, "window": window, "exe": exe}
 
 
 def clear(turns, sid, env):
@@ -872,11 +875,11 @@ def deliver(alert, env, delay=None):
     if not alert.get("force") and present(env, alert["surface"], platform, apps) is True:
         return []
     if alert.get("url") and alert.get("ppid"):
-        wid = vscode_window_id(alert["ppid"], env)
+        wid = alert.get("window") or vscode_window_id(alert["ppid"], env)
         if wid:                                 # route the click to the window that holds the session
             alert["url"] += "&windowId=" + wid
-        if platform.startswith("linux"):        # for editors whose link handler cannot take a link, see open_url
-            alert["exe"] = _linux_host(alert["ppid"], env)[2]
+        if platform.startswith("linux") and not alert.get("exe"):
+            alert["exe"] = _linux_host(alert["ppid"], env)[2]   # for editors whose link handler cannot take a link
     if platform.startswith("linux") and (alert["surface"] not in ("headless", "ssh") or alert.get("force")):
         done = deliver_dbus(alert, env)
         if done is not None:

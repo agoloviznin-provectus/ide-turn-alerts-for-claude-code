@@ -1,0 +1,8 @@
+{
+  "uuid": "ide-turn-alerts@claude-code-plugins",
+  "name": "ide-turn-alerts helper",
+  "description": "Tells the ide-turn-alerts plugin for Claude Code whether a code editor (VS Code, Cursor, Antigravity) has the focus, so it can skip a notification while you look at the editor. It answers only with the editor's name, or with nothing for any other app or a locked screen.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/agoloviznin-provectus/ide-turn-alerts-for-claude-code",
+  "version": 1
+}

@@ -21,7 +21,7 @@ Status: **0.4.0, beta.**
 ## Planned
 
 - **Windows:** banners and a click that opens the session. Plan: [docs/windows-spec.md](docs/windows-spec.md).
-- **Linux:** other desktops (KDE, Xfce) and a check for "are you looking" on Wayland. Spec: [docs/linux-spec.md](docs/linux-spec.md).
+- **Linux:** other desktops (KDE, Xfce), and a check for "are you looking" on Wayland desktops other than GNOME. Spec: [docs/linux-spec.md](docs/linux-spec.md).
 - **Other editors or environments:** on request. Please open an issue with the editor, its version and your OS.
 - **Progress and ETA for long tasks:** later, as part of this plugin.
 
@@ -35,7 +35,7 @@ macOS:
 Linux:
 
 - A desktop session with a notification server (GNOME is tested), `python3` 3.9 or newer and `xdg-open` (`xdg-utils`). Nothing is built or installed.
-- Optional, X11 only: `xdotool`, so that no notification shows while the editor is in front.
+- Optional, so that no notification shows while the editor is in front: on GNOME with Wayland, the GNOME Shell extension that `/ide-turn-alerts:setup` installs (GNOME 45 or newer; it starts after you log out and back in once); on X11, `xdotool`.
 
 ## What you get
 
@@ -44,7 +44,7 @@ Linux:
 | A turn ends after 30 s or more | `Claude finished (2m)` and the project folder | Opens that session in the editor window that holds it |
 | Claude asks for a permission or asks you a question | `Claude needs you` and the project folder | The same |
 
-- No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is the editor that runs the session, nothing is shown. On Linux with Wayland this cannot be told, so the notification is always shown.
+- No banner when you are already looking: 3 s after the turn ends, the hook checks the app in front. If it is the editor that runs the session, nothing is shown. On Linux with Wayland, GNOME tells no program which app is in front, so `/ide-turn-alerts:setup` installs a small GNOME Shell extension that tells the hook only whether an editor is in front (see below). Without it, and on other Wayland desktops, the notification is always shown.
 - One banner per session: a new one replaces the old one. Your next prompt in that session, or the end of the next turn, removes it.
 - No banner in subagents and in headless runs (`claude -p`).
 - The hook reads no transcript and sends nothing off your machine.
@@ -93,6 +93,7 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 - **Processes (Linux):** each notification has one small process that posted it and waits for the click, at most 10 minutes (`IDE_TURN_ALERTS_WAIT_S`). It exits when the notification is clicked or closed, or when the hook asks it to remove the notification (signal `SIGUSR1`, sent only to a process whose command line is this hook with `--deliver`). After the time limit the notification stays in the list, but a click no longer opens the session and the next prompt no longer removes it.
 - **Files:** writes only its state folder: `~/.cache/ide-turn-alerts`, or `IDE_TURN_ALERTS_HOME` if you set it, or, if that cannot be created, `ide-turn-alerts-<user id>` in the system temp folder. The temp folder is used only if it is a real folder owned by you and closed to others (mode 0700); otherwise the hook stays silent. Per session it keeps the turn start time, the project folder path and which banner it showed last; records older than a week are removed. It reads no transcript.
 - **Settings:** reads the `IDE_TURN_ALERTS_*` variables, `__CFBundleIdentifier`, and on Linux `DBUS_SESSION_BUS_ADDRESS`, `DISPLAY` and `WAYLAND_DISPLAY`. It changes no Claude Code, macOS or desktop setting.
+- **GNOME extension (Linux, Wayland):** the hook calls `FrontEditor` on `org.gnome.Shell` at `/org/gnome/Shell/Extensions/IdeTurnAlerts`. The extension (`linux/gnome-extension`, about 60 lines) answers only `code`, `code-insiders`, `cursor`, `antigravity`, or nothing for any other app and for a locked screen. It never gives other apps or window titles, so no program can use it to watch your windows.
 
 `/ide-turn-alerts:setup` (`ccnotify/setup.sh` and `ccnotify/build.sh`) runs only when you call it. It:
 
@@ -103,7 +104,7 @@ The hooks (`UserPromptSubmit`, `Stop`, `Notification`) run `hooks/turn_alert.py`
 
 It downloads nothing and adds no login item or background service.
 
-On Linux, `/ide-turn-alerts:setup` runs `linux/setup.sh` instead: it checks `python3`, the session bus (by posting one test notification), `xdg-open` and the `x-scheme-handler` of each editor (`xdg-mime query default`), and on X11 `xdotool`. It builds and installs nothing.
+On Linux, `/ide-turn-alerts:setup` runs `linux/setup.sh` instead: it checks `python3`, the session bus (by posting one test notification), `xdg-open` and the `x-scheme-handler` of each editor (`xdg-mime query default`), and on X11 `xdotool`. On GNOME with Wayland it copies the extension to `~/.local/share/gnome-shell/extensions/ide-turn-alerts@claude-code-plugins` and turns it on (`gnome-extensions enable`, or the `enabled-extensions` setting when GNOME has not seen it yet). GNOME loads a new extension only at login, so log out and back in once. It builds nothing and needs no administrator rights.
 
 ## Turn it off or tune it
 
@@ -136,6 +137,8 @@ Removing the plugin leaves the banner app and its files. To remove them too:
 
 1. Move `~/Applications/CCNotify.app` and `~/.cache/ide-turn-alerts` to the Trash.
 2. In **System Settings › Notifications**, find **Claude Code Notify** and turn off **Allow notifications**.
+
+On Linux, remove the state folder `~/.cache/ide-turn-alerts`, and the GNOME extension with `gnome-extensions uninstall ide-turn-alerts@claude-code-plugins`.
 
 ## Troubleshooting
 

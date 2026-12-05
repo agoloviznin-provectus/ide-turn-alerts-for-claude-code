@@ -171,6 +171,25 @@ class TestCCNotifySource(unittest.TestCase):
         self.assertIn("allowedSchemes.contains(scheme)", src)
 
 
+class TestGnomeExtension(unittest.TestCase):
+    def test_extension_hook_and_setup_agree(self):
+        sys.path.insert(0, os.path.join(REPO, "hooks"))
+        self.addCleanup(sys.path.remove, os.path.join(REPO, "hooks"))
+        import turn_alert
+        ext = os.path.join(REPO, "linux", "gnome-extension")
+        meta = load(os.path.join(ext, "metadata.json"))
+        with open(os.path.join(ext, "extension.js"), encoding="utf-8") as f:
+            js = f.read()
+        with open(os.path.join(REPO, "linux", "setup.sh"), encoding="utf-8") as f:
+            setup = f.read()
+        self.assertIn('EXT_UUID="%s"' % meta["uuid"], setup)
+        self.assertIn("const PATH = '%s';" % turn_alert.GNOME_EXT_PATH, js)
+        self.assertIn('<interface name="%s">' % turn_alert.GNOME_EXT_IFACE, js)
+        table = re.search(r"const EDITORS = \{(.*?)\n\};", js, re.S).group(1)
+        self.assertEqual(set(re.findall(r"^    '([^']+)':", table, re.M)), set(turn_alert.LINUX_EDITORS))
+        self.assertIn("50", meta["shell-version"])
+
+
 class TestNoPrivateData(unittest.TestCase):
     """The repo is shared with a team: no home paths or personal ids in any file.
 

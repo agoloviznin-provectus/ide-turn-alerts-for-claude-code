@@ -296,13 +296,34 @@ def present(env, sf, platform, apps=None):
         m = BUNDLE_RE.search(out([exe, "info", "-only", "bundleid", asn], env)) if asn else None
         return (m.group(1) in apps) if m else None
     if platform.startswith("linux") and sf in FRONT_TITLES:
+        if env.get("WAYLAND_DISPLAY"):          # Wayland tells only the GNOME Shell extension which app is in front
+            name = front_editor(env)
+            return None if name is None else LINUX_EDITORS.get(name) in (apps or FRONT_APPS[sf])
         exe = tool("xdotool", env)
-        if not exe or not env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
-            return None                         # Wayland does not tell other apps which window is active
+        if not exe or not env.get("DISPLAY"):
+            return None
         word = EDITOR_TITLES.get((apps or ("",))[0]) or FRONT_TITLES[sf]
         title = out([exe, "getactivewindow", "getwindowname"], env)
         return word.lower() in title.lower() if title else None
     return None
+
+
+GNOME_EXT_PATH = "/org/gnome/Shell/Extensions/IdeTurnAlerts"
+GNOME_EXT_IFACE = "org.gnome.Shell.Extensions.IdeTurnAlerts"
+
+
+def front_editor(env):
+    """Linux, GNOME on Wayland: the editor in front ("code", "code-insiders", "cursor", "antigravity"), "" for
+    any other app or a locked screen, or None when the extension in linux/gnome-extension is not running."""
+    try:
+        bus = Bus(env, timeout=1.0)
+        try:
+            name, = bus.call("org.gnome.Shell", GNOME_EXT_PATH, GNOME_EXT_IFACE, "FrontEditor", "", [], "s")
+        finally:
+            bus.close()
+    except (OSError, ValueError, IndexError):
+        return None
+    return name if isinstance(name, str) else None
 
 
 def vscode_window_id(pid, env, levels=4):

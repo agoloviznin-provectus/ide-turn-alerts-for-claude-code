@@ -60,6 +60,7 @@ class FakeNotifyBus(object):
     def __init__(self, path, caps=("actions", "body", "body-markup"), after="click"):
         self.caps, self.after, self.calls, self.nid = list(caps), after, [], 6
         self.owner, self.closed = {}, []                 # notification id -> posting connection; ids really closed
+        self.front = None                               # the GNOME extension's answer; None: not installed
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(path)
         self.srv.listen(8)
@@ -104,6 +105,12 @@ class FakeNotifyBus(object):
                     self.nid += 1
                     self.owner[self.nid] = conn
                     reply = ("u", [self.nid])
+                if member == "FrontEditor":                     # linux/gnome-extension, on org.gnome.Shell
+                    if self.front is None:
+                        self.send(conn, 3, [(5, ("u", fields["serial"])), (4, ("s", "org.freedesktop.DBus.Error.UnknownMethod"))], "", [])
+                    else:
+                        self.send(conn, 2, [(5, ("u", fields["serial"]))], "s", [self.front])
+                    continue
                 if member == "CloseNotification" and self.owner.get(args[0]) is not conn:
                     # GNOME: only the connection that posted a notification may close it
                     self.send(conn, 3, [(5, ("u", fields["serial"])), (4, ("s", "org.freedesktop.DBus.Error.InvalidArgs"))], "", [])
@@ -627,6 +634,17 @@ class TestTurnAlert(unittest.TestCase):
         env["FAKE_TITLE"] = "Firefox"
         self.run_hook(self.stop(sid="y"), env=env)
         self.assertEqual(len(self.bus_calls("Notify")), 2)
+
+    def test_linux_wayland_asks_the_gnome_extension(self):
+        env = self.linux(after="")                                # the session runs in VS Code Insiders
+        for front, posts in (("code-insiders", False), ("code", True), ("", True), (None, True)):
+            with self.subTest(front=front):
+                self.bus.front = front
+                before = len(self.bus_calls("Notify"))
+                self.record(sid="s-%s" % front, age=90)
+                self.run_hook(self.stop(sid="s-%s" % front), env=env)
+                self.assertEqual(len(self.bus_calls("Notify")) - before, int(posts))
+        self.assertIn([], self.bus_calls("FrontEditor"))
 
     def test_linux_notifications_stay_on_screen_by_default(self):
         env = self.linux(after="")

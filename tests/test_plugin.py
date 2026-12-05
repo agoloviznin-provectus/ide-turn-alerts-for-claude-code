@@ -17,7 +17,7 @@ REPO = os.path.dirname(HERE)
 PLUGIN_JSON = os.path.join(REPO, ".claude-plugin", "plugin.json")
 MARKET_JSON = os.path.join(REPO, ".claude-plugin", "marketplace.json")
 HOOKS_JSON = os.path.join(REPO, "hooks", "hooks.json")
-STDLIB = {"json", "os", "re", "shutil", "stat", "subprocess", "sys", "tempfile", "time"}
+STDLIB = {"json", "os", "re", "shutil", "signal", "socket", "stat", "subprocess", "sys", "tempfile", "time"}
 
 
 def load(path):
@@ -64,8 +64,9 @@ esac
 
 
 class TestSetupScript(unittest.TestCase):
-    """ccnotify/setup.sh stops with one NOT READY line and the next step when something is missing.
-    The tools are fakes on PATH; the build and the test banner are never reached."""
+    """ccnotify/setup.sh (and linux/setup.sh, which it runs on Linux) stops with one NOT READY line and the
+    next step when something is missing. The tools are fakes on PATH; the build and the test banner are
+    never reached."""
 
     def run_setup(self, **env):
         tmp = tempfile.mkdtemp(prefix="ide-turn-alerts-setup-")
@@ -81,10 +82,20 @@ class TestSetupScript(unittest.TestCase):
                            env=e, timeout=30)
         return r.returncode, r.stdout.strip().splitlines()[-1]
 
-    def test_not_macos(self):
-        code, last = self.run_setup(FAKE_UNAME="Linux")
+    def test_not_macos_or_linux(self):
+        code, last = self.run_setup(FAKE_UNAME="FreeBSD")
         self.assertEqual(code, 1)
-        self.assertTrue(last.startswith("NOT READY: ide-turn-alerts banners need macOS"), last)
+        self.assertEqual(last, "NOT READY: ide-turn-alerts supports macOS and Linux only.")
+
+    def test_linux_runs_the_linux_checks(self):
+        code, last = self.run_setup(FAKE_UNAME="Linux", SSH_CONNECTION="10.0.0.1 1 10.0.0.2 22")
+        self.assertEqual(code, 1)
+        self.assertIn("runs over SSH", last)
+
+    def test_linux_without_a_session_bus(self):
+        code, last = self.run_setup(FAKE_UNAME="Linux", DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent/bus")
+        self.assertEqual(code, 1)
+        self.assertTrue(last.startswith("NOT READY: no desktop notification could be posted"), last)
 
     def test_old_macos(self):
         code, last = self.run_setup(FAKE_MACOS="13.6")
@@ -158,6 +169,27 @@ class TestCCNotifySource(unittest.TestCase):
         schemes = set(re.findall(r'"([^"]+)"', line))
         self.assertEqual(schemes, set(turn_alert.EDITORS.values()) | {"x-apple.systempreferences"})
         self.assertIn("allowedSchemes.contains(scheme)", src)
+
+
+class TestGnomeExtension(unittest.TestCase):
+    def test_extension_hook_and_setup_agree(self):
+        sys.path.insert(0, os.path.join(REPO, "hooks"))
+        self.addCleanup(sys.path.remove, os.path.join(REPO, "hooks"))
+        import turn_alert
+        ext = os.path.join(REPO, "linux", "gnome-extension")
+        meta = load(os.path.join(ext, "metadata.json"))
+        with open(os.path.join(ext, "extension.js"), encoding="utf-8") as f:
+            js = f.read()
+        with open(os.path.join(REPO, "linux", "setup.sh"), encoding="utf-8") as f:
+            setup = f.read()
+        self.assertIn('EXT_UUID="%s"' % meta["uuid"], setup)
+        self.assertIn("const PATH = '%s';" % turn_alert.GNOME_EXT_PATH, js)
+        self.assertIn('<interface name="%s">' % turn_alert.GNOME_EXT_IFACE, js)
+        table = re.search(r"const EDITORS = \{(.*?)\n\};", js, re.S).group(1)
+        names = set(re.findall(r"^    '([^']+)':", table, re.M))
+        self.assertLessEqual(names, set(turn_alert.LINUX_EDITORS))           # every answer means an editor
+        self.assertEqual({turn_alert.LINUX_EDITORS[n] for n in names}, set(turn_alert.LINUX_EDITORS.values()))
+        self.assertIn("50", meta["shell-version"])
 
 
 class TestNoPrivateData(unittest.TestCase):

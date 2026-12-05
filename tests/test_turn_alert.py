@@ -11,19 +11,25 @@ import shutil
 import statistics
 import subprocess
 import sys
+import socket
 import tempfile
+import threading
 import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 HOOK = os.path.join(REPO, "hooks", "turn_alert.py")
+sys.path.insert(0, os.path.dirname(HOOK))
+import turn_alert as ta  # noqa: E402  (its D-Bus marshalling builds the fake server's replies)
 
 FAKE = """#!{exe}
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({{"name": os.path.basename(sys.argv[0]), "argv": sys.argv[1:],
-                        "msg": os.environ.get("IDE_TURN_ALERTS_MESSAGE"), "kind": os.environ.get("IDE_TURN_ALERTS_KIND")}}) + "\\n")
+                        "msg": os.environ.get("IDE_TURN_ALERTS_MESSAGE"), "kind": os.environ.get("IDE_TURN_ALERTS_KIND"),
+                        "token": os.environ.get("XDG_ACTIVATION_TOKEN"),
+                        "vscode_env": sorted(k for k in os.environ if k.startswith(("VSCODE_", "ELECTRON_")))}}) + "\\n")
 sys.exit(int(os.environ.get("FAKE_EXIT_" + os.path.basename(sys.argv[0]).replace("-", "_"), "0")))
 """
 LSAPPINFO = """#!{exe}
@@ -43,6 +49,102 @@ if w:
 PS = """#!{exe}
 print("    1")
 """
+XDOTOOL = """#!{exe}
+import os
+print(os.environ.get("FAKE_TITLE", "Firefox"))
+"""
+
+
+class FakeNotifyBus(object):
+    """A session bus with only org.freedesktop.Notifications, on a unix socket, in a thread.
+    after: what follows Notify: "click" (ActivationToken + ActionInvoked), "close" or "" (nothing)."""
+    def __init__(self, path, caps=("actions", "body", "body-markup"), after="click"):
+        self.caps, self.after, self.calls, self.nid = list(caps), after, [], 6
+        self.owner, self.closed = {}, []                 # notification id -> posting connection; ids really closed
+        self.front = None                               # the GNOME extension's answer; None: not installed
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(path)
+        self.srv.listen(8)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def close(self):
+        self.srv.close()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.handle, args=(conn,), daemon=True).start()
+
+    def handle(self, conn):
+        bus = ta.Bus.__new__(ta.Bus)           # reuse the reader on the server side of the socket
+        bus.sock, bus.rbuf, bus.serial, bus.pending = conn, b"", 100, []
+        conn.settimeout(10)
+        try:
+            while True:
+                line = bus._line()
+                if line.lstrip(b"\0").startswith(b"AUTH EXTERNAL "):
+                    conn.sendall(b"OK 0123456789abcdef0123456789abcdef\r\n")
+                elif line == b"BEGIN":
+                    break
+            while True:
+                kind, fields, body = bus.recv()
+                member = fields.get(3)
+                args = []
+                if member == "Notify":
+                    args = [body.get(s) for s in ("s", "u", "s", "s", "s", "as")]
+                    raw = body.data[body.pos:]          # hints a{sv}: urgency is the byte after "urgency\0" + "\1y\0"
+                    at = raw.find(b"urgency\x00")
+                    args.append(raw[at + 11] if at >= 0 else None)
+                elif member == "CloseNotification":
+                    args = [body.get("u")]
+                self.calls.append((member, args))
+                reply = {"Hello": ("s", [":1.99"]), "GetCapabilities": ("as", [self.caps])}.get(member, ("", []))
+                if member == "Notify":
+                    self.nid += 1
+                    self.owner[self.nid] = conn
+                    reply = ("u", [self.nid])
+                if member == "FrontEditor":                     # linux/gnome-extension, on org.gnome.Shell
+                    if self.front is None:
+                        self.send(conn, 3, [(5, ("u", fields["serial"])), (4, ("s", "org.freedesktop.DBus.Error.UnknownMethod"))], "", [])
+                    else:
+                        self.send(conn, 2, [(5, ("u", fields["serial"]))], "s", [self.front])
+                    continue
+                if member == "CloseNotification" and self.owner.get(args[0]) is not conn:
+                    # GNOME: only the connection that posted a notification may close it
+                    self.send(conn, 3, [(5, ("u", fields["serial"])), (4, ("s", "org.freedesktop.DBus.Error.InvalidArgs"))], "", [])
+                    continue
+                self.send(conn, 2, [(5, ("u", fields["serial"]))], *reply)
+                if member == "CloseNotification":
+                    self.closed.append(args[0])
+                    self.signal(conn, "NotificationClosed", "uu", [args[0], 3])
+                if member == "Notify" and self.after == "click":
+                    self.signal(conn, "ActivationToken", "us", [self.nid, "tok-1"])
+                    self.signal(conn, "ActionInvoked", "us", [self.nid, "default"])
+                elif member == "Notify" and self.after == "close":
+                    self.signal(conn, "NotificationClosed", "uu", [self.nid, 2])
+        except (OSError, ValueError, IndexError):
+            pass
+        finally:
+            conn.close()
+
+    def signal(self, conn, member, sig, args):
+        self.send(conn, 4, [(1, ("o", ta.NOTIFY_PATH)), (2, ("s", ta.NOTIFY_DEST)), (3, ("s", member))], sig, args)
+
+    def send(self, conn, kind, fields, sig, args):
+        body = ta._Out()
+        for s, a in zip(ta._split_sig(sig), args):
+            body.put(s, a)
+        if sig:
+            fields = fields + [(8, ("g", sig))]
+        head = ta._Out()
+        head.buf.extend(b"l" + bytes([kind]) + b"\x00\x01")
+        head.buf.extend(len(body.buf).to_bytes(4, "little") + (1).to_bytes(4, "little"))
+        head.put("a(yv)", fields)
+        ta._pad(head.buf, 8)
+        conn.sendall(bytes(head.buf + body.buf))
 
 
 class TestTurnAlert(unittest.TestCase):
@@ -56,17 +158,19 @@ class TestTurnAlert(unittest.TestCase):
         self.cwd = os.path.join(self.tmp, "my-project")
         for d in (self.home, self.state, self.fakebin, self.cwd):
             os.makedirs(d)
-        for name in ("osascript", "notify-send", "recorder"):
+        for name in ("osascript", "notify-send", "recorder", "xdg-open"):
             self.fake(os.path.join(self.fakebin, name), FAKE)
         self.fake(os.path.join(self.fakebin, "lsappinfo"), LSAPPINFO)
         self.fake(os.path.join(self.fakebin, "lsof"), LSOF)
         self.fake(os.path.join(self.fakebin, "ps"), PS)
+        self.fake(os.path.join(self.fakebin, "xdotool"), XDOTOOL)
         cc = os.path.join(self.home, "Applications", "CCNotify.app", "Contents", "MacOS")
         os.makedirs(cc)
         self.fake(os.path.join(cc, "ccnotify"), FAKE)
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("SSH_", "CLAUDE_", "IDE_TURN_ALERTS", "FAKE_"))
-                    and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY", "__CFBundleIdentifier")}
+                    and k not in ("TERM_PROGRAM", "KITTY_WINDOW_ID", "LC_TERMINAL", "DISPLAY", "WAYLAND_DISPLAY",
+                                 "DBUS_SESSION_BUS_ADDRESS", "__CFBundleIdentifier")}
         self.env.update({"HOME": self.home, "IDE_TURN_ALERTS_HOME": self.state, "FAKE_LOG": self.fakelog, "PATH": self.fakebin,
                          "IDE_TURN_ALERTS_SYSTEM_DIRS": self.fakebin,      # the fakes stand in for the OS tools
                          "CLAUDE_CODE_ENTRYPOINT": "claude-vscode", "IDE_TURN_ALERTS_DELAY_S": "0",
@@ -133,7 +237,7 @@ class TestTurnAlert(unittest.TestCase):
 
     # --- Stop
     def test_short_turn_is_silent(self):
-        self.record(age=10)
+        self.record(age=5)
         self.run_hook(self.stop())
         self.assertEqual(self.notified(), [])
 
@@ -316,7 +420,8 @@ class TestTurnAlert(unittest.TestCase):
         notes = self.wait_for(1)
         self.assertEqual(len(notes), 1)
         self.assertIn("tests pass", notes[0]["argv"][notes[0]["argv"].index("--body") + 1])
-        src = open(HOOK, encoding="utf-8").read()
+        with open(HOOK, encoding="utf-8") as f:
+            src = f.read()
         self.assertNotIn('"--deliver", json.dumps', src)
 
     def wait_for(self, count):
@@ -382,17 +487,331 @@ class TestTurnAlert(unittest.TestCase):
         self.run_hook(self.stop(sid="s2"))
         self.assertEqual(self.notified()[-1]["name"], "osascript")
 
-    def test_linux_uses_notify_send(self):
+    # --- Linux
+    def linux(self, exe="/usr/share/code-insiders/code-insiders", window="2", **bus):
+        """A fake session bus and a fake /proc in which the hook's parent (this test) is the extension host."""
+        sockdir = tempfile.mkdtemp(prefix="ita-", dir="/tmp")    # short: unix socket paths are limited to ~100 bytes
+        self.addCleanup(shutil.rmtree, sockdir, True)
+        self.bus = FakeNotifyBus(os.path.join(sockdir, "bus"), **bus)
+        self.addCleanup(self.bus.close)
+        proc = os.path.join(self.tmp, "proc", str(os.getpid()))
+        os.makedirs(os.path.join(proc, "fd"))
+        os.symlink(exe, os.path.join(proc, "exe"))
+        os.symlink("/dev/null", os.path.join(proc, "fd", "0"))
+        if window:
+            os.symlink("/home/u/.config/Code - Insiders/logs/20261205T020552/window%s/exthost/exthost.log" % window,
+                       os.path.join(proc, "fd", "41"))
+        with open(os.path.join(proc, "stat"), "w") as f:
+            f.write("%d (code insiders) S 1 1" % os.getpid())
+        return {"IDE_TURN_ALERTS_PLATFORM": "linux", "IDE_TURN_ALERTS_PROC": os.path.join(self.tmp, "proc"),
+                "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + os.path.join(sockdir, "bus"), "WAYLAND_DISPLAY": "wayland-0",
+                "IDE_TURN_ALERTS_WAIT_S": "5" if bus.get("after", "click") == "click" else "0"}
+
+    def bus_calls(self, member):
+        return [args for m, args in self.bus.calls if m == member]
+
+    def test_linux_click_opens_the_session_in_its_editor_window(self):
+        env = self.linux()
         self.record(age=90)
-        self.run_hook(self.stop(), env={"IDE_TURN_ALERTS_PLATFORM": "linux", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/x"})
+        self.run_hook(self.stop(), env=env)
+        notify, = self.bus_calls("Notify")
+        self.assertEqual(notify, ["ide-turn-alerts", 0, "", "Claude finished (2m)", "my-project: All tests pass.",
+                                  ["default", "Open"], 2])
+        opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+        self.assertEqual(opened["argv"], ["vscode-insiders://anthropic.claude-code/open?session=sess-1&windowId=2"])
+        self.assertEqual(opened["token"], "tok-1")              # lets the editor take the focus on Wayland
+        # The poster is gone after the click, so it removed its record: its pid may be reused.
+        self.assertFalse(os.path.exists(os.path.join(self.state, "turns", "sess-1.shown")))
+
+    def test_linux_editor_from_the_extension_host_executable(self):
+        for exe, scheme in (("/usr/share/code/code", "vscode"), ("/opt/cursor/cursor", "cursor"),
+                            ("/usr/share/cursor/grokbuild", "cursor"),
+                            ("/usr/share/antigravity/antigravity", "antigravity-ide"),
+                            ("/snap/antigravity-ide-snap/21/usr/share/antigravity-ide/antigravity-ide", "antigravity-ide"),
+                            ("/usr/bin/other", "vscode")):
+            with self.subTest(exe=exe):
+                shutil.rmtree(os.path.join(self.tmp, "proc"), True)
+                if os.path.exists(self.fakelog):
+                    os.unlink(self.fakelog)
+                env = self.linux(exe=exe, window=None)
+                self.record(age=90)
+                self.run_hook(self.stop(), env=env)
+                opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+                self.assertEqual(opened["argv"], [scheme + "://anthropic.claude-code/open?session=sess-1"])
+
+    def test_linux_scheme_from_the_editors_product_json(self):
+        # Antigravity on Linux registers antigravity://; a scheme outside the list is never used.
+        for protocol, scheme in (("antigravity", "antigravity"), ("javascript", "antigravity-ide"), (None, "antigravity-ide")):
+            with self.subTest(protocol=protocol):
+                shutil.rmtree(os.path.join(self.tmp, "proc"), True)
+                if os.path.exists(self.fakelog):
+                    os.unlink(self.fakelog)
+                app = os.path.join(self.tmp, "ag-%s" % protocol)
+                os.makedirs(os.path.join(app, "resources", "app"), exist_ok=True)
+                if protocol:
+                    with open(os.path.join(app, "resources", "app", "product.json"), "w") as f:
+                        json.dump({"urlProtocol": protocol}, f)
+                env = self.linux(exe=os.path.join(app, "antigravity"), window="1")
+                self.record(age=90)
+                self.run_hook(self.stop(), env=env)
+                opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+                self.assertEqual(opened["argv"], [scheme + "://anthropic.claude-code/open?session=sess-1&windowId=1"])
+
+    def test_linux_click_runs_the_editor_when_its_link_handler_cannot_take_a_link(self):
+        # The community Antigravity Snap lists antigravity-ide:// on its main entry (Exec=... %F), so xdg-open
+        # would open a new empty window. The hook runs the editor itself with --open-url instead.
+        for exec_line, direct in (("Exec=/snap/bin/antigravity-ide-snap.antigravity-ide %F", True),
+                                  ("Exec=/usr/share/antigravity-ide/antigravity-ide --open-url %U", False)):
+            with self.subTest(exec_line=exec_line):
+                shutil.rmtree(os.path.join(self.tmp, "proc"), True)
+                if os.path.exists(self.fakelog):
+                    os.unlink(self.fakelog)
+                exe = os.path.join(self.tmp, "snap", "antigravity-ide")
+                os.makedirs(os.path.dirname(exe), exist_ok=True)
+                self.fake(exe, FAKE)
+                self.fake(os.path.join(self.fakebin, "xdg-mime"), "#!/bin/sh\necho antigravity-ide.desktop\n")
+                apps = os.path.join(self.home, ".local", "share", "applications")
+                os.makedirs(apps, exist_ok=True)
+                with open(os.path.join(apps, "antigravity-ide.desktop"), "w") as f:
+                    f.write("[Desktop Entry]\n%s\nMimeType=x-scheme-handler/antigravity-ide;\n" % exec_line)
+                env = self.linux(exe=exe, window="1")
+                env.update({"VSCODE_IPC_HOOK": "/run/user/1/vscode.sock", "ELECTRON_RUN_AS_NODE": "1"})   # the extension host's
+                self.record(age=90)
+                self.run_hook(self.stop(), env=env)
+                url = "antigravity-ide://anthropic.claude-code/open?session=sess-1&windowId=1"
+                if direct:
+                    opened, = [c for c in self.notified() if c["name"] == "antigravity-ide"]
+                    self.assertEqual(opened["argv"], ["--no-sandbox", "--open-url", url])
+                    self.assertEqual(opened["token"], "tok-1")
+                    self.assertEqual(opened["vscode_env"], [])      # a clean environment, or it starts a new instance
+                    self.assertEqual([c for c in self.notified() if c["name"] == "xdg-open"], [])
+                else:
+                    opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+                    self.assertEqual(opened["argv"], [url])
+
+    def test_linux_window_and_executable_are_found_before_the_parent_exits(self):
+        # The hook's parent (a shell) is gone when the alert is delivered a few seconds later, so the
+        # alert must already carry the editor window and executable.
+        from unittest import mock
+        exe = "/snap/antigravity-ide-snap/21/usr/share/antigravity-ide/antigravity-ide"
+        env = self.linux(exe=exe, window="3")
+        self.record(age=90)
+        e = dict(self.env)
+        e.update(env)
+        with mock.patch.object(os, "getppid", return_value=os.getpid()):
+            alert = ta.decide("Stop", self.stop(), e)
+        self.assertEqual((alert["window"], alert["exe"]), ("3", exe))
+        shutil.rmtree(os.path.join(self.tmp, "proc"))              # the parent has exited
+        self.assertEqual(ta.vscode_window_id(alert["ppid"], e), None)
+        alert.update(delay=0)
+        with mock.patch.dict(os.environ, env):
+            ta.deliver(alert, e, delay=0)
+        opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+        self.assertTrue(opened["argv"][0].endswith("&windowId=3"))
+
+    def test_an_alert_dropped_because_you_are_looking_does_not_suppress_the_next_one(self):
+        from unittest import mock
+        e = dict(self.env)
+        e["IDE_TURN_ALERTS_DELAY_S"] = "0"
+        data = self.data("Notification", sid="sess-1", notification_type="permission_prompt", message="ok?")
+        first = ta.decide("Notification", data, e)
+        with mock.patch.object(ta, "present", return_value=True):      # you are looking: nothing is shown
+            self.assertEqual(ta.deliver(first, e, delay=0), [])
+        second = ta.decide("Notification", data, e)                      # inside the 5 s dedupe window
+        self.assertIsNotNone(second)
+        self.assertIsNone(ta.decide("Notification", data, e))            # but two quick events still give one
+
+    def test_a_signal_between_the_post_and_the_wait_still_closes_the_notification(self):
+        from unittest import mock
+        env = self.linux()
+        e = dict(self.env)
+        e.update(env)
+        self.record(age=90)
+        alert = ta.decide("Stop", self.stop(), e)
+        with mock.patch.object(ta, "record_shown", side_effect=ta.CloseRequested):
+            self.assertEqual(ta.deliver_dbus(alert, e), ["dbus"])
+        self.assertEqual(len(self.bus.closed), 1)                        # the poster closed it itself
+
+    def test_linux_no_click_opens_nothing(self):
+        for after in ("close", ""):
+            with self.subTest(after=after):
+                env = self.linux(after=after)
+                env["IDE_TURN_ALERTS_WAIT_S"] = "0.5"
+                self.record(age=90)
+                t = time.monotonic()
+                self.run_hook(self.stop(), env=env)
+                self.assertLess(time.monotonic() - t, 5)
+                self.assertEqual(len(self.bus_calls("Notify")), 1)
+                self.assertEqual([c for c in self.notified() if c["name"] == "xdg-open"], [])
+                shutil.rmtree(os.path.join(self.tmp, "proc"), True)
+
+    def until(self, check, timeout=10):
+        deadline = time.monotonic() + timeout
+        while not check() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return check()
+
+    def start_waiter(self, env):
+        """A real detached poster that keeps waiting for a click; returns its pid from <sid>.shown."""
+        self.record(age=90)
+        self.run_hook(self.stop(), env=dict(env, IDE_TURN_ALERTS_WAIT_S="30"), sync=False)
+        shown = os.path.join(self.state, "turns", "sess-1.shown")
+        self.assertTrue(self.until(lambda: os.path.exists(shown) and os.path.getsize(shown)))
+        with open(shown) as f:
+            return int(f.read()[5:])
+
+    def alive(self, pid):
+        try:
+            with open("/proc/%d/stat" % pid) as f:
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs /proc")
+    def test_linux_next_prompt_closes_the_notification_through_its_poster(self):
+        env = self.linux(after="")
+        pid = self.start_waiter(env)
+        self.assertTrue(self.alive(pid))
+        self.run_hook(self.data("UserPromptSubmit", prompt="next"), env=env)
+        self.assertTrue(self.until(lambda: self.bus.closed == [7]), self.bus.calls)   # closed by its own poster
+        self.assertTrue(self.until(lambda: not self.alive(pid)))
+        self.assertFalse(os.path.exists(os.path.join(self.state, "turns", "sess-1.shown")))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs /proc")
+    def test_linux_new_notification_replaces_the_last_one(self):
+        env = self.linux(after="")
+        pid = self.start_waiter(env)
+        self.run_hook(self.data("Notification", notification_type="permission_prompt",
+                                message="Claude needs your permission to use Bash"), env=env)
+        self.assertTrue(self.until(lambda: self.bus.closed[:1] == [7]), self.bus.calls)   # the new one may follow
+        self.assertTrue(self.until(lambda: not self.alive(pid)))
+        self.assertEqual([n[3] for n in self.bus_calls("Notify")], ["Claude finished (2m)", "Claude needs you"])
+
+    def test_linux_poster_removes_its_notification_when_the_time_is_up(self):
+        env = self.linux(after="")                                # WAIT_S 0: the time is up at once
+        self.record(age=90)
+        self.run_hook(self.stop(), env=env)
+        self.assertEqual(self.bus.closed, [7])                   # nobody else could remove it later
+        self.assertFalse(os.path.exists(os.path.join(self.state, "turns", "sess-1.shown")))
+
+    def test_a_foreign_connection_cannot_close_it(self):          # the GNOME rule the fake server follows
+        env = self.linux(after="")
+        bus, nid = ta.dbus_notify(env, "t", "b")
+        other = ta.Bus(env)
+        with self.assertRaises(OSError):
+            other.call(ta.NOTIFY_DEST, ta.NOTIFY_PATH, ta.NOTIFY_DEST, "CloseNotification", "u", [nid])
+        other.close()
+        bus.close()
+
+    def test_linux_reply_text_is_plain_text_not_markup(self):
+        env = self.linux(after="")
+        self.record(age=90)
+        self.run_hook(self.stop(last_assistant_message="Use <b>x</b> & y"), env=env)
+        self.assertEqual(self.bus_calls("Notify")[0][4], "my-project: Use &lt;b&gt;x&lt;/b&gt; &amp; y")
+
+    def test_linux_without_actions_posts_without_a_click(self):
+        env = self.linux(caps=("body",), after="")
+        self.record(age=90)
+        self.run_hook(self.stop(last_assistant_message="a <b>"), env=env)
+        notify, = self.bus_calls("Notify")
+        self.assertEqual(notify[4:6], ["my-project: a <b>", []])
+
+    def test_linux_without_a_session_bus_falls_back_to_notify_send(self):
+        self.record(age=90)
+        err = self.run_hook(self.stop(), env={"IDE_TURN_ALERTS_PLATFORM": "linux", "IDE_TURN_ALERTS_PROC": self.tmp,
+                                              "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent/bus"},
+                            allow_stderr=True)
+        self.assertIn("D-Bus notification failed", err)
         calls = self.notified()
         self.assertEqual([c["name"] for c in calls], ["notify-send"])
         self.assertEqual(calls[0]["argv"][-2:], ["Claude finished (2m)", "my-project: All tests pass."])
 
+    def test_linux_presence_on_x11_and_wayland(self):
+        env = self.linux(after="")
+        env.update({"DISPLAY": ":0", "FAKE_TITLE": "main.py - proj - Visual Studio Code - Insiders"})
+        for sid in ("w", "x", "y"):
+            self.record(sid=sid, age=90)
+        self.run_hook(self.stop(sid="w"), env=env)                # Wayland: cannot tell, so it posts
+        self.assertEqual(len(self.bus_calls("Notify")), 1)
+        del env["WAYLAND_DISPLAY"]
+        self.run_hook(self.stop(sid="x"), env=env)                # X11 and the editor in front: silent
+        self.assertEqual(len(self.bus_calls("Notify")), 1)
+        env["FAKE_TITLE"] = "Firefox"
+        self.run_hook(self.stop(sid="y"), env=env)
+        self.assertEqual(len(self.bus_calls("Notify")), 2)
+
+    def test_linux_wayland_asks_the_gnome_extension(self):
+        env = self.linux(after="")                                # the session runs in VS Code Insiders
+        for front, posts in (("code-insiders", False), ("code", True), ("", True), (None, True)):
+            with self.subTest(front=front):
+                self.bus.front = front
+                before = len(self.bus_calls("Notify"))
+                self.record(sid="s-%s" % front, age=90)
+                self.run_hook(self.stop(sid="s-%s" % front), env=env)
+                self.assertEqual(len(self.bus_calls("Notify")) - before, int(posts))
+        self.assertIn([], self.bus_calls("FrontEditor"))
+
+    def test_linux_notifications_stay_on_screen_by_default(self):
+        env = self.linux(after="")
+        for sid in ("a", "b"):
+            self.record(sid=sid, age=90)
+        self.run_hook(self.stop(sid="a"), env=env)
+        self.run_hook(self.data("Notification", sid="b", notification_type="permission_prompt", message="Allow?"), env=env)
+        self.assertEqual([(n[3], n[6]) for n in self.bus_calls("Notify")],
+                         [("Claude finished (2m)", 2), ("Claude needs you", 2)])     # 2: critical, stays until clicked
+        for mode, want in (("needs-you", 1), ("off", 1), ("all", 2)):
+            with self.subTest(mode=mode):
+                self.record(sid=mode, age=90)
+                self.run_hook(self.stop(sid=mode), env=dict(env, IDE_TURN_ALERTS_STAY=mode))
+                self.assertEqual(self.bus_calls("Notify")[-1][6], want)
+
+    def test_linux_host_is_found_through_the_shell_and_claude(self):
+        proc = os.path.join(self.tmp, "proc")
+        chain = [(101, "/bin/dash", 102), (102, "/home/u/.vscode/extensions/anthropic.claude-code-2-linux-x64/claude", 103),
+                 (103, "/usr/share/code/code", 1)]           # hook -> sh -c -> claude -> extension host
+        for pid, exe, ppid in chain:
+            os.makedirs(os.path.join(proc, str(pid), "fd"))
+            os.symlink(exe, os.path.join(proc, str(pid), "exe"))
+            with open(os.path.join(proc, str(pid), "stat"), "w") as f:
+                f.write("%d (a (b) c) S %d 1" % (pid, ppid))
+        os.symlink("/home/u/.config/Code/logs/1/window3/exthost/exthost.log", os.path.join(proc, "103", "fd", "40"))
+        env = {"IDE_TURN_ALERTS_PROC": proc}
+        self.assertEqual(ta.linux_host(101, env), ("com.microsoft.VSCode", "3"))
+        self.assertEqual(ta.linux_host(101, env, levels=2), (None, None))
+        self.assertEqual(ta.linux_host(1, env), (None, None))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs /proc")
+    def test_only_a_waiting_poster_of_this_hook_gets_the_signal(self):
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "--deliver"])
+        self.addCleanup(other.wait)             # cleanups run last-in first-out: kill, then wait
+        self.addCleanup(other.kill)
+        self.assertFalse(ta.stop_waiter(other.pid, {}))           # not this hook: a reused pid is left alone
+        self.assertFalse(ta.stop_waiter(os.getpid(), {}))
+        self.assertFalse(ta.stop_waiter(999999999, {}))
+        self.assertIsNone(other.poll())
+        turns = os.path.join(self.state, "turns")
+        os.makedirs(turns, exist_ok=True)
+        for bad in ("dbus:7;rm", "dbus:", "dbus:../x", "dbus:-1", "dbus:1"):
+            with open(os.path.join(turns, "s.shown"), "w") as f:
+                f.write(bad)
+            ta.clear(turns, "s", {})                              # must not raise or signal anything
+        self.assertIsNone(other.poll())
+
+    def test_dbus_marshalling_round_trip(self):
+        out = ta._Out()
+        out.put("y", 1)
+        out.put("s", "héllo")
+        out.put("as", ["a", "bc"])
+        out.put("u", 7)
+        reader = ta._In(bytes(out.buf), "little")
+        self.assertEqual([reader.get(s) for s in ("y", "s", "as", "u")], [1, "héllo", ["a", "bc"], 7])
+        self.assertEqual(ta._split_sig("susssasa{sv}i"), ["s", "u", "s", "s", "s", "as", "a{sv}", "i"])
+
     # --- surfaces
     def test_native_surfaces_are_silent_unless_forced(self):
         self.record(age=90)
-        for env in ({"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}, {"CLAUDE_CODE_ENTRYPOINT": "", "TERM_PROGRAM": "iTerm.app"},
+        for env in ({"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}, {"CLAUDE_CODE_ENTRYPOINT": "orca"},
+                    {"CLAUDE_CODE_ENTRYPOINT": "", "TERM_PROGRAM": "iTerm.app"},
                     {"CLAUDE_CODE_ENTRYPOINT": "", "KITTY_WINDOW_ID": "1"}):
             with self.subTest(env=env):
                 self.run_hook(self.stop(), env=env)
@@ -405,7 +824,8 @@ class TestTurnAlert(unittest.TestCase):
         rec = os.path.join(self.fakebin, "recorder")
         self.run_hook(self.stop(), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "IDE_TURN_ALERTS_NOTIFY_CMD": rec})
         self.assertEqual(self.notified(), [])
-        self.assertNotIn("NOTIFY_CMD", open(HOOK, encoding="utf-8").read())
+        with open(HOOK, encoding="utf-8") as f:
+            self.assertNotIn("NOTIFY_CMD", f.read())
 
     def test_plain_terminal_posts_banner_without_url(self):
         self.record(age=90)

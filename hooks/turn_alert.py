@@ -74,8 +74,12 @@ LINUX_EDITORS = {
     "code": "com.microsoft.VSCode",
     "code-insiders": "com.microsoft.VSCodeInsiders",
     "cursor": "com.todesktop.230313mzl4w4u92",
+    "grokbuild": "com.todesktop.230313mzl4w4u92",               # Cursor 3.x ("Grok Build"): /usr/share/cursor/grokbuild
     "antigravity": "com.google.antigravity-ide",
 }
+# Linux: the URL schemes a click may open. Each editor names its own in resources/app/product.json
+# (urlProtocol): Antigravity on Linux registers antigravity://, not antigravity-ide://.
+LINUX_SCHEMES = frozenset(EDITORS.values()) | {"antigravity"}
 # Linux (X11): a word of the active window title per surface, and per editor when it is known.
 FRONT_TITLES = {"vscode-panel": "Visual Studio Code", "vscode-terminal": "Visual Studio Code"}
 EDITOR_TITLES = {
@@ -250,8 +254,27 @@ def editor(env, pid=None):
 def linux_host(pid, env, levels=4):
     """(editor key, window id) of the extension host among pid and its ancestors, from /proc.
     The extension host keeps its log files open under .../window<id>/exthost/."""
+    return _linux_host(pid, env, levels)[:2]
+
+
+def linux_scheme(pid, env):
+    """Linux: the URL scheme the editor of this session registers (urlProtocol in the product.json next
+    to its executable), when it is one of LINUX_SCHEMES, else None."""
+    exe = _linux_host(pid, env)[2]
+    if not exe:
+        return None
+    try:
+        with open(os.path.join(os.path.dirname(exe), "resources", "app", "product.json"), encoding="utf-8") as f:
+            scheme = json.load(f).get("urlProtocol")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return scheme if scheme in LINUX_SCHEMES else None
+
+
+def _linux_host(pid, env, levels=4):
+    """(editor key, window id, executable path) for linux_host and linux_scheme."""
     proc = env.get("IDE_TURN_ALERTS_PROC") or "/proc"              # IDE_TURN_ALERTS_PROC: test seam
-    ed = None
+    ed = exe = None
     for _ in range(levels):
         try:
             pid = int(pid)
@@ -261,9 +284,10 @@ def linux_host(pid, env, levels=4):
             break
         base = os.path.join(proc, str(pid))
         try:
-            ed = LINUX_EDITORS.get(os.path.basename(os.readlink(os.path.join(base, "exe"))))
+            exe = os.readlink(os.path.join(base, "exe"))
+            ed = LINUX_EDITORS.get(os.path.basename(exe))
         except OSError:
-            ed = None
+            ed = exe = None
         if ed:
             fds = os.path.join(base, "fd")
             try:
@@ -276,14 +300,14 @@ def linux_host(pid, env, levels=4):
                 except OSError:
                     continue
                 if m:
-                    return ed, m.group(1)
-            return ed, None
+                    return ed, m.group(1), exe
+            return ed, None, exe
         try:
             with open(os.path.join(base, "stat"), encoding="utf-8", errors="replace") as f:
                 pid = f.read().rsplit(")", 1)[1].split()[1]     # the command name may hold spaces
         except (OSError, IndexError):
             break
-    return ed, None
+    return ed, None, None
 
 
 def present(env, sf, platform, apps=None):
@@ -804,6 +828,8 @@ def decide(event, data, env, now=None):
     write_rec(rec_path, rec)
     ed = editor(env, os.getppid()) if sf in VSCODE_SURFACES else None
     scheme = EDITORS.get(ed or "", "vscode")
+    if ed and platform_of(env).startswith("linux"):
+        scheme = linux_scheme(os.getppid(), env) or scheme
     url = scheme + "://anthropic.claude-code/open?session=" + sid if sf == "vscode-panel" else None
     body_on = (env.get("IDE_TURN_ALERTS_BODY") or "off").lower() in ("on", "1", "yes")   # off by default
     text = folder + ": " + body if body_on else folder
@@ -917,8 +943,8 @@ def forget_shown(sid, root, mine):
 
 
 def open_url(url, token, env):
-    """Open a session link with xdg-open, only for the URL schemes of EDITORS."""
-    if url.split("://", 1)[0] not in EDITORS.values():
+    """Open a session link with xdg-open, only for the editor URL schemes (LINUX_SCHEMES)."""
+    if url.split("://", 1)[0] not in LINUX_SCHEMES:
         return False
     exe = tool("xdg-open", env)
     if not exe:

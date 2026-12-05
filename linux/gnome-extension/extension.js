@@ -22,7 +22,7 @@ const EDITORS = {
         'code_code', 'com.visualstudio.code', 'visual-studio-code'],
     'code-insiders': ['code-insiders', 'code-insiders-url-handler', 'com.microsoft.vscodeinsiders',
         'com.microsoft.vscodeinsiders.urlhandler', 'code-insiders_code-insiders', 'com.visualstudio.code.insiders'],
-    'cursor': ['cursor', 'cursor-url-handler', 'co.anysphere.cursor', 'cursor_cursor'],
+    'cursor': ['cursor', 'cursor-url-handler', 'co.anysphere.cursor', 'cursor_cursor', 'grokbuild', 'grok-build'],
     'antigravity': ['antigravity', 'antigravity-url-handler', 'com.google.antigravity', 'com.google.antigravity-ide'],
 };
 

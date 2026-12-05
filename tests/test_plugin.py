@@ -186,7 +186,9 @@ class TestGnomeExtension(unittest.TestCase):
         self.assertIn("const PATH = '%s';" % turn_alert.GNOME_EXT_PATH, js)
         self.assertIn('<interface name="%s">' % turn_alert.GNOME_EXT_IFACE, js)
         table = re.search(r"const EDITORS = \{(.*?)\n\};", js, re.S).group(1)
-        self.assertEqual(set(re.findall(r"^    '([^']+)':", table, re.M)), set(turn_alert.LINUX_EDITORS))
+        names = set(re.findall(r"^    '([^']+)':", table, re.M))
+        self.assertLessEqual(names, set(turn_alert.LINUX_EDITORS))           # every answer means an editor
+        self.assertEqual({turn_alert.LINUX_EDITORS[n] for n in names}, set(turn_alert.LINUX_EDITORS.values()))
         self.assertIn("50", meta["shell-version"])
 
 

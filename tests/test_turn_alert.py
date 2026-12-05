@@ -523,6 +523,7 @@ class TestTurnAlert(unittest.TestCase):
 
     def test_linux_editor_from_the_extension_host_executable(self):
         for exe, scheme in (("/usr/share/code/code", "vscode"), ("/opt/cursor/cursor", "cursor"),
+                            ("/usr/share/cursor/grokbuild", "cursor"),
                             ("/usr/share/antigravity/antigravity", "antigravity-ide"), ("/usr/bin/other", "vscode")):
             with self.subTest(exe=exe):
                 shutil.rmtree(os.path.join(self.tmp, "proc"), True)
@@ -533,6 +534,24 @@ class TestTurnAlert(unittest.TestCase):
                 self.run_hook(self.stop(), env=env)
                 opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
                 self.assertEqual(opened["argv"], [scheme + "://anthropic.claude-code/open?session=sess-1"])
+
+    def test_linux_scheme_from_the_editors_product_json(self):
+        # Antigravity on Linux registers antigravity://; a scheme outside the list is never used.
+        for protocol, scheme in (("antigravity", "antigravity"), ("javascript", "antigravity-ide"), (None, "antigravity-ide")):
+            with self.subTest(protocol=protocol):
+                shutil.rmtree(os.path.join(self.tmp, "proc"), True)
+                if os.path.exists(self.fakelog):
+                    os.unlink(self.fakelog)
+                app = os.path.join(self.tmp, "ag-%s" % protocol)
+                os.makedirs(os.path.join(app, "resources", "app"), exist_ok=True)
+                if protocol:
+                    with open(os.path.join(app, "resources", "app", "product.json"), "w") as f:
+                        json.dump({"urlProtocol": protocol}, f)
+                env = self.linux(exe=os.path.join(app, "antigravity"), window="1")
+                self.record(age=90)
+                self.run_hook(self.stop(), env=env)
+                opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+                self.assertEqual(opened["argv"], [scheme + "://anthropic.claude-code/open?session=sess-1&windowId=1"])
 
     def test_linux_no_click_opens_nothing(self):
         for after in ("close", ""):

@@ -74,7 +74,7 @@ PY
 }
 
 found=""
-for scheme in vscode vscode-insiders cursor antigravity-ide; do
+for scheme in vscode vscode-insiders cursor antigravity antigravity-ide; do
   handler="$(xdg-mime query default "x-scheme-handler/$scheme" 2>/dev/null)"
   if [ -n "$handler" ]; then
     echo "ok  $scheme:// links open with $handler"

@@ -555,6 +555,36 @@ class TestTurnAlert(unittest.TestCase):
                 opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
                 self.assertEqual(opened["argv"], [scheme + "://anthropic.claude-code/open?session=sess-1&windowId=1"])
 
+    def test_linux_click_runs_the_editor_when_its_link_handler_cannot_take_a_link(self):
+        # The community Antigravity Snap lists antigravity-ide:// on its main entry (Exec=... %F), so xdg-open
+        # would open a new empty window. The hook runs the editor itself with --open-url instead.
+        for exec_line, direct in (("Exec=/snap/bin/antigravity-ide-snap.antigravity-ide %F", True),
+                                  ("Exec=/usr/share/antigravity-ide/antigravity-ide --open-url %U", False)):
+            with self.subTest(exec_line=exec_line):
+                shutil.rmtree(os.path.join(self.tmp, "proc"), True)
+                if os.path.exists(self.fakelog):
+                    os.unlink(self.fakelog)
+                exe = os.path.join(self.tmp, "snap", "antigravity-ide")
+                os.makedirs(os.path.dirname(exe), exist_ok=True)
+                self.fake(exe, FAKE)
+                self.fake(os.path.join(self.fakebin, "xdg-mime"), "#!/bin/sh\necho antigravity-ide.desktop\n")
+                apps = os.path.join(self.home, ".local", "share", "applications")
+                os.makedirs(apps, exist_ok=True)
+                with open(os.path.join(apps, "antigravity-ide.desktop"), "w") as f:
+                    f.write("[Desktop Entry]\n%s\nMimeType=x-scheme-handler/antigravity-ide;\n" % exec_line)
+                env = self.linux(exe=exe, window="1")
+                self.record(age=90)
+                self.run_hook(self.stop(), env=env)
+                url = "antigravity-ide://anthropic.claude-code/open?session=sess-1&windowId=1"
+                if direct:
+                    opened, = [c for c in self.notified() if c["name"] == "antigravity-ide"]
+                    self.assertEqual(opened["argv"], ["--no-sandbox", "--open-url", url])
+                    self.assertEqual(opened["token"], "tok-1")
+                    self.assertEqual([c for c in self.notified() if c["name"] == "xdg-open"], [])
+                else:
+                    opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
+                    self.assertEqual(opened["argv"], [url])
+
     def test_linux_no_click_opens_nothing(self):
         for after in ("close", ""):
             with self.subTest(after=after):

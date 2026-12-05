@@ -105,7 +105,7 @@ def out(argv, env, timeout=CMD_TIMEOUT_S):
 
 
 SYSTEM_DIRS = "/usr/bin:/bin:/usr/sbin:/sbin"
-SYSTEM_TOOLS = {"lsappinfo", "ps", "lsof", "osascript", "notify-send", "xdg-open"}   # part of the OS: never taken from PATH first
+SYSTEM_TOOLS = {"lsappinfo", "ps", "lsof", "osascript", "notify-send", "xdg-open", "xdg-mime"}   # part of the OS: never taken from PATH first
 
 
 def tool(name, env):
@@ -875,6 +875,8 @@ def deliver(alert, env, delay=None):
         wid = vscode_window_id(alert["ppid"], env)
         if wid:                                 # route the click to the window that holds the session
             alert["url"] += "&windowId=" + wid
+        if platform.startswith("linux"):        # for editors whose link handler cannot take a link, see open_url
+            alert["exe"] = _linux_host(alert["ppid"], env)[2]
     if platform.startswith("linux") and (alert["surface"] not in ("headless", "ssh") or alert.get("force")):
         done = deliver_dbus(alert, env)
         if done is not None:
@@ -925,7 +927,7 @@ def deliver_dbus(alert, env):
     finally:
         forget_shown(sid, root, mine)           # this pid can be reused once we exit
     if clicked:
-        open_url(url, token, env)
+        open_url(url, token, env, alert.get("exe"))
     return ["dbus"]
 
 
@@ -943,18 +945,48 @@ def forget_shown(sid, root, mine):
         pass
 
 
-def open_url(url, token, env):
-    """Open a session link with xdg-open, only for the editor URL schemes (LINUX_SCHEMES)."""
-    if url.split("://", 1)[0] not in LINUX_SCHEMES:
-        return False
-    exe = tool("xdg-open", env)
-    if not exe:
-        warn("xdg-open is missing; cannot open the session")
+def handler_takes_link(scheme, env):
+    """Does the desktop entry that handles this URL scheme pass the link with --open-url? VS Code's own
+    entries do (code --open-url %U). The community Antigravity Snap lists the scheme on its main entry
+    (antigravity-ide %F), so the link arrives as a file name and opens a new empty window. True when it
+    cannot be told, so the usual xdg-open path stays the default."""
+    mime = tool("xdg-mime", env)
+    entry = out([mime, "query", "default", "x-scheme-handler/" + scheme], env).strip() if mime else ""
+    if not entry or "/" in entry:
+        return True
+    home = env.get("HOME") or os.path.expanduser("~")
+    dirs = [env.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")]
+    dirs += (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    dirs.append("/var/lib/snapd/desktop")
+    for d in dirs:
+        try:
+            with open(os.path.join(d, "applications", entry), encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    if line.startswith("Exec="):
+                        return "--open-url" in line
+        except OSError:
+            continue
+    return True
+
+
+def open_url(url, token, env, exe=None):
+    """Open a session link, only for the editor URL schemes (LINUX_SCHEMES). Normally xdg-open does it.
+    When the editor's own handler would not take the link (handler_takes_link), run the editor itself
+    with --open-url, as VS Code's handler does: the running editor receives the link and opens the session."""
+    scheme = url.split("://", 1)[0]
+    if scheme not in LINUX_SCHEMES:
         return False
     # The click's activation token lets the editor take the focus: XDG_ACTIVATION_TOKEN for Wayland
     # windows, DESKTOP_STARTUP_ID for X11 (XWayland) windows; GNOME accepts the same token for both.
     extra = {"XDG_ACTIVATION_TOKEN": token, "DESKTOP_STARTUP_ID": token} if token else {}
-    return run_job("xdg-open", [exe, url], extra, env)
+    if (exe and os.path.isabs(exe) and LINUX_EDITORS.get(os.path.basename(exe)) and os.access(exe, os.X_OK)
+            and not handler_takes_link(scheme, env)):
+        return run_job("editor", [exe, "--no-sandbox", "--open-url", url], extra, env)
+    xdg = tool("xdg-open", env)
+    if not xdg:
+        warn("xdg-open is missing; cannot open the session")
+        return False
+    return run_job("xdg-open", [xdg, url], extra, env)
 
 
 def selftest(env):

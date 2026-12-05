@@ -59,6 +59,7 @@ Linux:
 - `Claude needs you` stays after you answer, until the turn ends or you send the next prompt: the plugin does not watch for the answer itself.
 - Linux: notifications that stay on screen use the critical level, so they also show in Do Not Disturb. Set `IDE_TURN_ALERTS_STAY` to `needs-you` or `off` if that is too much (see [Turn it off or tune it](#turn-it-off-or-tune-it)).
 - Linux: the GNOME extension lists the GNOME versions it supports. After a new GNOME release (about every six months), GNOME turns it off until the plugin has an update for that version and you run `/ide-turn-alerts:setup` again. Until then the notification shows also while you look at the editor.
+- Linux: Antigravity IDE as a Snap registers its link handler without `--open-url`, so `xdg-open` would open an empty window. The hook runs the editor with `--open-url` in that case. The editor asks once whether the Claude Code extension may open the link; answer Open (or tick "Do not ask me again").
 - Linux: a click opens the session, and the next prompt removes the notification, for 4 hours (`IDE_TURN_ALERTS_WAIT_S`). Then the notification is removed.
 
 ## Install

@@ -863,7 +863,7 @@ def deliver_dbus(alert, env):
     url = alert.get("url")
     for sig in (signal.SIGUSR1, signal.SIGTERM):
         signal.signal(sig, _close_requested)
-    mode = (env.get("IDE_TURN_ALERTS_STAY") or "needs-you").lower()     # needs-you (default), all, off
+    mode = (env.get("IDE_TURN_ALERTS_STAY") or "all").lower()           # all (default), needs-you, off
     stay = mode == "all" or (mode == "needs-you" and alert.get("kind") == "needs-you")
     try:
         bus, nid = dbus_notify(env, alert["title"], alert["body"], url, stay)

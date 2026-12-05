@@ -507,7 +507,7 @@ class TestTurnAlert(unittest.TestCase):
         self.run_hook(self.stop(), env=env)
         notify, = self.bus_calls("Notify")
         self.assertEqual(notify, ["ide-turn-alerts", 0, "", "Claude finished (2m)", "my-project: All tests pass.",
-                                  ["default", "Open"], 1])
+                                  ["default", "Open"], 2])
         opened, = [c for c in self.notified() if c["name"] == "xdg-open"]
         self.assertEqual(opened["argv"], ["vscode-insiders://anthropic.claude-code/open?session=sess-1&windowId=2"])
         self.assertEqual(opened["token"], "tok-1")              # lets the editor take the focus on Wayland
@@ -628,15 +628,15 @@ class TestTurnAlert(unittest.TestCase):
         self.run_hook(self.stop(sid="y"), env=env)
         self.assertEqual(len(self.bus_calls("Notify")), 2)
 
-    def test_linux_needs_you_stays_on_screen_by_default(self):
+    def test_linux_notifications_stay_on_screen_by_default(self):
         env = self.linux(after="")
         for sid in ("a", "b"):
             self.record(sid=sid, age=90)
         self.run_hook(self.stop(sid="a"), env=env)
         self.run_hook(self.data("Notification", sid="b", notification_type="permission_prompt", message="Allow?"), env=env)
         self.assertEqual([(n[3], n[6]) for n in self.bus_calls("Notify")],
-                         [("Claude finished (2m)", 1), ("Claude needs you", 2)])     # 2: critical, stays until clicked
-        for mode, want in (("all", 2), ("off", 1)):
+                         [("Claude finished (2m)", 2), ("Claude needs you", 2)])     # 2: critical, stays until clicked
+        for mode, want in (("needs-you", 1), ("off", 1), ("all", 2)):
             with self.subTest(mode=mode):
                 self.record(sid=mode, age=90)
                 self.run_hook(self.stop(sid=mode), env=dict(env, IDE_TURN_ALERTS_STAY=mode))

@@ -122,7 +122,7 @@ On Linux, `/ide-turn-alerts:setup` runs `linux/setup.sh` instead: it checks `pyt
 | `IDE_TURN_ALERTS_DELAY_S` | `3` | Seconds to wait before the "are you looking" check |
 | `IDE_TURN_ALERTS_FORCE` | off | `1` shows the banner even when the editor is in front or the host alerts on its own |
 | `IDE_TURN_ALERTS_CCNOTIFY` | `~/Applications/CCNotify.app` | Another path to CCNotify |
-| `IDE_TURN_ALERTS_STAY` | `needs-you` | Linux: which notifications stay on screen until you click them (`needs-you`, `all` or `off`). They use the critical level, which also shows in Do Not Disturb |
+| `IDE_TURN_ALERTS_STAY` | `all` | Linux: which notifications stay on screen until you click them or send the next prompt (`all`, `needs-you` or `off`). They use the critical level, which also shows in Do Not Disturb |
 | `IDE_TURN_ALERTS_WAIT_S` | `600` | Linux: how long a notification can still open the session with a click |
 
 Banner style: in **System Settings › Notifications › Claude Code Notify**, **Persistent** keeps a banner on screen until you click it or the plugin removes it. GNOME has no such setting; use `IDE_TURN_ALERTS_STAY`. A notification that left the screen is still in the list under the clock, and a click there works the same.

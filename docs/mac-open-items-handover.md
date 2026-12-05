@@ -9,15 +9,11 @@ For Claude Code on the author's Mac. Written 5 Dec 2026, `main` at `7061750` (pl
 - Next step: ask the author whether to push the branch and open a PR. Then rebase on `main` (Windows work may change `hooks/turn_alert.py` and `plugin.json`; expect conflicts there, keep both sides).
 - Sharing to the Provectus library and the marketplace are separate steps, each needs the author's yes (zip is built on the Mac, `scripts/library-zip.sh`).
 
-## 2. The stray Script Editor banner (open)
+## 2. The stray Script Editor banner. Closed 5 Dec 2026, not this plugin
 
-Symptom: a periodic banner whose click opens Script Editor. It means some `osascript ... display notification` ran. CCNotify banners do not do this.
+Found with an `eslogger` trap: the banner "ctk test run" comes from the cowork-testing-kit driver (`ctk-ax`). Before it brings Claude to the front, it warns with `osascript display notification` and a sound. macOS shows `osascript` banners as Script Editor notifications, so a click opens Script Editor. This is by design in that kit; the author decided to keep it (close the banner, do not click it). ide-turn-alerts did not use its `osascript` fallback during the hunt.
 
-- Not found yet. Candidates: the hook's `osascript` fallback after a CCNotify failure, or an unrelated script the author wrote about two months ago (the old osascript Notification hook was removed on 2 Nov; not found in current settings).
-- A trap runs in the author's iTerm: `sudo eslogger exec | grep osascript` (needs Full Disk Access for iTerm). It has caught only Orca keychain reads and test runs.
-- With the banner log from branch 1 installed, a hook fallback would show as `channel_failed` then `channel_ok` with channel `osascript` in `banners.log`. Check that first: `grep -n osascript ~/Library/Logs/CCNotify/banners.log`.
-- When a trap line appears: take the parent pid, run `ps -p <pid> -o command`, then search that script in `~/.claude`, `~/Library/LaunchAgents` and the author's project folders.
-- When the hunt ends: stop the trap (Ctrl+C) and turn off Full Disk Access for iTerm.
+Clean-up: stop the trap in iTerm (Ctrl+C) and turn off Full Disk Access for iTerm.
 
 ## 3. Not checked live
 

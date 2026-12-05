@@ -213,6 +213,9 @@ class TestNoPrivateData(unittest.TestCase):
         pattern, hits = self.pattern(), []
         for root, dirs, files in os.walk(REPO):
             dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", ".mypy_cache", "CCNotify.app")]
+            if os.path.relpath(root, REPO) in (".awos", os.path.join(".claude", "commands", "awos")):
+                dirs[:] = []                # AWOS files are vendored (installed by npx), not ours to edit
+                continue
             for name in files:
                 path = os.path.join(root, name)
                 if path == os.path.abspath(__file__) or name in self.LOCAL:
